@@ -49,16 +49,14 @@ exports.createGameSession = async (req, res) => {
 
 exports.joinGameSession = async (req, res) => {
   try {
-    const { username, roomCode } = req.body;
+    const { username, roomCode, userId } = req.body;
 
     if (
-      typeof username !== "string" ||
-      !username.trim() ||
       typeof roomCode !== "string" ||
       !roomCode.trim()
     ) {
       return res.status(400).json({
-        message: "Username and room code are required",
+        message: "Room code is required",
       });
     }
 
@@ -74,9 +72,59 @@ exports.joinGameSession = async (req, res) => {
       });
     }
 
+    // RETURNING PLAYER: reconnect using the existing user ID.
+    if (userId) {
+      const isGameMaster =
+        gameSession.gameMaster._id.toString() === userId;
+
+      const existingPlayer = gameSession.players.find(
+        (player) =>
+          player.user &&
+          player.user._id.toString() === userId
+      );
+
+      if (!isGameMaster && !existingPlayer) {
+        return res.status(403).json({
+          message: "This user does not belong to this game session",
+        });
+      }
+
+      if (gameSession.status === "ended") {
+        return res.status(400).json({
+          message: "This game session has ended",
+        });
+      }
+
+      if (existingPlayer) {
+        existingPlayer.connected = true;
+        await gameSession.save();
+      }
+
+      const returningUser = isGameMaster
+        ? gameSession.gameMaster
+        : existingPlayer.user;
+
+      return res.status(200).json({
+        message: "Reconnected to game session successfully",
+        user: returningUser,
+        gameSession,
+        reconnected: true,
+      });
+    }
+
+    // NEW PLAYER: only new players can join a waiting session.
+    if (
+      typeof username !== "string" ||
+      !username.trim()
+    ) {
+      return res.status(400).json({
+        message: "Username is required",
+      });
+    }
+
     if (gameSession.status !== "waiting") {
       return res.status(400).json({
-        message: "This game session is not accepting players",
+        message: "This game session is not accepting new players",
       });
     }
 
@@ -89,7 +137,7 @@ exports.joinGameSession = async (req, res) => {
 
     if (
       existingUsernames.some(
-        (name) => name.toLowerCase() === normalizedUsername,
+        (name) => name.toLowerCase() === normalizedUsername
       )
     ) {
       return res.status(409).json({
@@ -113,6 +161,7 @@ exports.joinGameSession = async (req, res) => {
       message: "Joined game session successfully",
       user,
       gameSession,
+      reconnected: false,
     });
   } catch (error) {
     return res.status(500).json({
@@ -141,9 +190,9 @@ exports.getGameSession = async (req, res) => {
     const connectedPlayers = gameSession.players.filter(
       (player) =>
         player.connected &&
-        player.user._id.toString() !== gameSession.gameMaster._id.toString(),
+        player.user._id.toString() !== gameSession.gameMaster._id.toString()
     ).length;
-    
+
     return res.status(200).json({
       message: "Game session retrieved successfully",
       gameSession,

@@ -1,4 +1,3 @@
-
 const mongoose = require("mongoose");
 
 const gameSessionSchema = new mongoose.Schema(
@@ -34,7 +33,7 @@ const gameSessionSchema = new mongoose.Schema(
 
     status: {
       type: String,
-      enum: ["waiting", "active", "ended"],
+      enum: ["waiting", "active", "paused", "ended"],
       default: "waiting"
     }
   },

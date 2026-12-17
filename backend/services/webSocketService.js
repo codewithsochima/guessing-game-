@@ -1,7 +1,86 @@
+
 const { WebSocketServer, WebSocket } = require("ws");
 const GameSession = require("../models/GameSession");
 
 let wss;
+
+const getConnectedUserIds = (roomCode) => {
+  const connectedIds = new Set();
+
+  if (!wss) return connectedIds;
+
+  wss.clients.forEach((client) => {
+    if (
+      client.readyState === WebSocket.OPEN &&
+      client.roomCode === roomCode &&
+      client.userId
+    ) {
+      connectedIds.add(client.userId);
+    }
+  });
+
+  return connectedIds;
+};
+
+const broadcastToRoom = (roomCode, message) => {
+  if (!wss) return;
+
+  console.log("Broadcasting to room:", roomCode);
+
+  wss.clients.forEach((client) => {
+    if (
+      client.readyState === WebSocket.OPEN &&
+      client.roomCode === roomCode
+    ) {
+      client.send(JSON.stringify(message));
+      console.log("Message sent to:", client.userId);
+    }
+  });
+};
+
+const transferGameMaster = async (session, connectedIds) => {
+  const eligiblePlayer = session.players.find(
+    (player) =>
+      player.user.toString() !== session.gameMaster.toString() &&
+      connectedIds.has(player.user.toString())
+  );
+
+  if (!eligiblePlayer) return null;
+
+  const previousGameMaster = session.gameMaster.toString();
+
+  let previousMaster = session.players.find(
+    (player) => player.user.toString() === previousGameMaster
+  );
+
+  if (!previousMaster) {
+    session.players.push({
+      user: session.gameMaster,
+      score: 0,
+      connected: false
+    });
+  } else {
+    previousMaster.connected = false;
+  }
+
+  eligiblePlayer.connected = true;
+  session.gameMaster = eligiblePlayer.user;
+
+  await session.save();
+
+  broadcastToRoom(session.roomCode, {
+    type: "GAME_MASTER_CHANGED",
+    previousGameMaster,
+    nextGameMaster: eligiblePlayer.user.toString(),
+    message: "A new Game Master has taken over."
+  });
+
+  console.log(
+    `Game Master changed from ${previousGameMaster} to ${eligiblePlayer.user}`
+  );
+
+  return eligiblePlayer.user;
+};
 
 const initializeWebSocket = (server) => {
   wss = new WebSocketServer({ server });
@@ -61,7 +140,7 @@ const initializeWebSocket = (server) => {
             return;
           }
 
-          if (player && !player.connected) {
+          if (player) {
             player.connected = true;
             await session.save();
 
@@ -78,6 +157,35 @@ const initializeWebSocket = (server) => {
           }));
 
           console.log(`${ws.userId} joined room ${ws.roomCode}`);
+
+          if (session.status === "paused") {
+            const connectedIds = getConnectedUserIds(ws.roomCode);
+
+            const gameMasterConnected = connectedIds.has(
+              session.gameMaster.toString()
+            );
+
+            if (gameMasterConnected) {
+              const { resumeActiveRound } = require(
+                "../controllers/roundController"
+              );
+
+              await resumeActiveRound(session);
+            } else {
+              const newGameMaster = await transferGameMaster(
+                session,
+                connectedIds
+              );
+
+              if (newGameMaster) {
+                const { resumeActiveRound } = require(
+                  "../controllers/roundController"
+                );
+
+                await resumeActiveRound(session);
+              }
+            }
+          }
 
           return;
         }
@@ -129,15 +237,9 @@ const initializeWebSocket = (server) => {
       try {
         if (!ws.roomCode || !ws.userId) return;
 
-        const anotherConnection = [...wss.clients].some(
-          (client) =>
-            client !== ws &&
-            client.readyState === WebSocket.OPEN &&
-            client.roomCode === ws.roomCode &&
-            client.userId === ws.userId
-        );
+        const connectedIds = getConnectedUserIds(ws.roomCode);
 
-        if (anotherConnection) return;
+        if (connectedIds.has(ws.userId)) return;
 
         const session = await GameSession.findOne({
           roomCode: ws.roomCode
@@ -158,6 +260,10 @@ const initializeWebSocket = (server) => {
           player.connected = false;
         }
 
+        session.players.forEach((item) => {
+          item.connected = connectedIds.has(item.user.toString());
+        });
+
         await session.save();
 
         broadcastToRoom(ws.roomCode, {
@@ -166,26 +272,58 @@ const initializeWebSocket = (server) => {
           message: "A player has disconnected"
         });
 
-        const connectedPlayers = session.players.some(
-          (item) => item.connected
-        );
+        if (isGameMaster) {
+          const newGameMaster = await transferGameMaster(
+            session,
+            connectedIds
+          );
 
-        const gameMasterConnected = [...wss.clients].some(
-          (client) =>
-            client.readyState === WebSocket.OPEN &&
-            client.roomCode === ws.roomCode &&
-            client.userId === session.gameMaster.toString()
-        );
+          if (!newGameMaster) {
+            if (connectedIds.size === 0) {
+              await GameSession.findByIdAndDelete(session._id);
 
-        if (!connectedPlayers && !gameMasterConnected) {
-          await GameSession.findByIdAndDelete(session._id);
+              console.log(`Game session ${ws.roomCode} deleted`);
 
-          console.log(`Game session ${ws.roomCode} deleted`);
+              broadcastToRoom(ws.roomCode, {
+                type: "SESSION_DELETED",
+                message: "The game session has ended because everyone left"
+              });
 
-          broadcastToRoom(ws.roomCode, {
-            type: "SESSION_DELETED",
-            message: "The game session has ended because everyone left"
-          });
+              return;
+            }
+
+            const { pauseActiveRound } = require(
+              "../controllers/roundController"
+            );
+
+            await pauseActiveRound(session);
+
+            broadcastToRoom(ws.roomCode, {
+              type: "GAME_PAUSED",
+              message: "The game is paused until a Game Master is available."
+            });
+          }
+        } else {
+          const connectedPlayers = session.players.some(
+            (item) =>
+              item.connected &&
+              item.user.toString() !== session.gameMaster.toString()
+          );
+
+          const gameMasterConnected = connectedIds.has(
+            session.gameMaster.toString()
+          );
+
+          if (!connectedPlayers && !gameMasterConnected) {
+            await GameSession.findByIdAndDelete(session._id);
+
+            console.log(`Game session ${ws.roomCode} deleted`);
+
+            broadcastToRoom(ws.roomCode, {
+              type: "SESSION_DELETED",
+              message: "The game session has ended because everyone left"
+            });
+          }
         }
 
       } catch (error) {
@@ -201,24 +339,7 @@ const initializeWebSocket = (server) => {
   return wss;
 };
 
-const broadcastToRoom = (roomCode, message) => {
-  if (!wss) return;
-
-  console.log("Broadcasting to room:", roomCode);
-
-  wss.clients.forEach((client) => {
-    if (
-      client.readyState === WebSocket.OPEN &&
-      client.roomCode === roomCode
-    ) {
-      client.send(JSON.stringify(message));
-      console.log("Message sent to:", client.userId);
-    }
-  });
-};
-
 module.exports = {
   initializeWebSocket,
   broadcastToRoom
 };
-

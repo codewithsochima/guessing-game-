@@ -1,3 +1,4 @@
+
 import { useState, useEffect, useRef } from 'react'
 import './App.css'
 
@@ -14,6 +15,7 @@ function App() {
   const [currentUser, setCurrentUser] = useState(null)
   const [roomData, setRoomData] = useState(null)
   const [currentRound, setCurrentRound] = useState(null)
+  const [isRoundPaused, setIsRoundPaused] = useState(false)
 
   const [question, setQuestion] = useState('')
   const [answer, setAnswer] = useState('')
@@ -22,7 +24,6 @@ function App() {
   const [attemptsRemaining, setAttemptsRemaining] = useState(3)
   const [remainingTime, setRemainingTime] = useState(60)
 
-  // Room chat state
   const [chatMessages, setChatMessages] = useState([])
   const [chatInput, setChatInput] = useState('')
 
@@ -51,6 +52,21 @@ function App() {
     setChatMessages([])
     setChatInput('')
 
+    // Save the player's identity for reconnection after refresh.
+    localStorage.setItem(
+      'guessmasterSession',
+      JSON.stringify({
+        userId: user._id,
+        username: user.username,
+        roomCode: code,
+      })
+    )
+
+    // Close any previous socket before opening another.
+    if (socketRef.current) {
+      socketRef.current.close()
+    }
+
     const socket = new WebSocket(WS_URL)
     socketRef.current = socket
 
@@ -67,7 +83,14 @@ function App() {
 
       if (data.type === 'ROOM_JOINED') {
         try {
-          await fetchRoom(code)
+          const room = await fetchRoom(code)
+
+          if (room.gameSession.status === 'paused') {
+            setIsRoundPaused(true)
+          } else {
+            setIsRoundPaused(false)
+          }
+
           setScreen('room')
           setMessage('Connected to game room!')
           setError('')
@@ -94,16 +117,73 @@ function App() {
       if (
         data.type === 'PLAYER_RECONNECTED' ||
         data.type === 'PLAYER_DISCONNECTED' ||
-        data.type === 'SCORES_UPDATED'
+        data.type === 'SCORES_UPDATED' ||
+        data.type === 'GAME_MASTER_CHANGED'
       ) {
+        try {
+          await fetchRoom(code)
+
+          if (data.type === 'GAME_MASTER_CHANGED') {
+            setMessage('The Game Master has changed.')
+          }
+        } catch (err) {
+          setError(err.message)
+        }
+      }
+
+      if (data.type === 'GAME_PAUSED') {
+        setIsRoundPaused(true)
+
+        if (typeof data.remainingTime === 'number') {
+          setRemainingTime(data.remainingTime)
+        }
+
+        setMessage(data.message || 'The game is paused.')
+        await fetchRoom(code)
+      }
+
+      if (data.type === 'GAME_RESUMED') {
+        setIsRoundPaused(false)
+
+        if (data.question) {
+          setCurrentRound({
+            type: 'ROUND_STARTED',
+            status: 'active',
+            question: data.question,
+            duration: data.duration,
+            startedAt: data.startedAt,
+          })
+
+          setRemainingTime(data.remainingTime ?? data.duration)
+        }
+
+        setMessage(data.message || 'The game has resumed.')
         await fetchRoom(code)
       }
 
       if (data.type === 'ROUND_STARTED') {
-        setCurrentRound(data)
+        setCurrentRound({
+          ...data,
+          status: 'active',
+        })
+
+        setIsRoundPaused(false)
         setAttemptsRemaining(3)
         setGuess('')
         setRemainingTime(data.duration)
+
+        setRoomData((previousRoom) => {
+          if (!previousRoom) return previousRoom
+
+          return {
+            ...previousRoom,
+            gameSession: {
+              ...previousRoom.gameSession,
+              status: 'active',
+            },
+          }
+        })
+
         setMessage('The round has started!')
       }
 
@@ -117,6 +197,7 @@ function App() {
       if (data.type === 'ROUND_WON') {
         setMessage('We have a winner! Answer: ' + data.answer)
         setCurrentRound(null)
+        setIsRoundPaused(false)
         setAttemptsRemaining(3)
         await fetchRoom(code)
       }
@@ -124,14 +205,19 @@ function App() {
       if (data.type === 'ROUND_EXPIRED') {
         setMessage('Time is up! The answer was: ' + data.answer)
         setCurrentRound(null)
+        setIsRoundPaused(false)
         await fetchRoom(code)
       }
 
       if (data.type === 'SESSION_DELETED') {
+        localStorage.removeItem('guessmasterSession')
+
         setError(data.message)
         setScreen('home')
         setRoomData(null)
         setCurrentUser(null)
+        setCurrentRound(null)
+        setIsRoundPaused(false)
         setChatMessages([])
       }
     }
@@ -145,7 +231,6 @@ function App() {
     }
   }
 
-  // Send a chat message to everyone in the room
   const sendChatMessage = (event) => {
     event.preventDefault()
 
@@ -344,6 +429,9 @@ function App() {
   }
 
   const leaveRoom = () => {
+    // A deliberate leave should remove saved reconnection details.
+    localStorage.removeItem('guessmasterSession')
+
     socketRef.current?.close()
     socketRef.current = null
 
@@ -351,19 +439,76 @@ function App() {
     setCurrentUser(null)
     setRoomData(null)
     setCurrentRound(null)
+    setIsRoundPaused(false)
     setChatMessages([])
     setChatInput('')
     setMessage('')
     setError('')
   }
 
-  // Automatically scroll to the newest chat message
+  // Automatically reconnect the saved player after a page refresh.
+  useEffect(() => {
+    const savedSession = localStorage.getItem('guessmasterSession')
+
+    if (!savedSession) return
+
+    let cancelled = false
+
+    const reconnectPlayer = async () => {
+      try {
+        const saved = JSON.parse(savedSession)
+
+        if (!saved.userId || !saved.roomCode) {
+          throw new Error('Saved session is invalid.')
+        }
+
+        const response = await fetch(`${API}/join`, {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+          },
+          body: JSON.stringify({
+            userId: saved.userId,
+            roomCode: saved.roomCode,
+          }),
+        })
+
+        const data = await response.json()
+
+        if (!response.ok) {
+          throw new Error(data.message || 'Could not reconnect.')
+        }
+
+        if (cancelled) return
+
+        setRoomCode(saved.roomCode)
+        connectToRoom(data.user, saved.roomCode)
+      } catch (err) {
+        if (!cancelled) {
+          setError(err.message)
+        }
+      }
+    }
+
+    reconnectPlayer()
+
+    return () => {
+      cancelled = true
+    }
+  }, [])
+
   useEffect(() => {
     chatEndRef.current?.scrollIntoView({ behavior: 'smooth' })
   }, [chatMessages])
 
   useEffect(() => {
-    if (!currentRound?.startedAt || !currentRound?.duration) return
+    if (
+      !currentRound?.startedAt ||
+      !currentRound?.duration ||
+      isRoundPaused
+    ) {
+      return
+    }
 
     const updateTimer = () => {
       const start = new Date(currentRound.startedAt).getTime()
@@ -376,7 +521,7 @@ function App() {
     const interval = setInterval(updateTimer, 1000)
 
     return () => clearInterval(interval)
-  }, [currentRound])
+  }, [currentRound, isRoundPaused])
 
   useEffect(() => {
     return () => {
@@ -411,7 +556,11 @@ function App() {
 
           <div className="room-status">
             <span className="connection-dot"></span>
-            {session.status === 'active' ? 'ROUND IN PROGRESS' : 'WAITING FOR PLAYERS'}
+            {session.status === 'active'
+              ? 'ROUND IN PROGRESS'
+              : session.status === 'paused'
+                ? 'GAME PAUSED'
+                : 'WAITING FOR PLAYERS'}
           </div>
 
           <section className="room-players-panel">
@@ -425,15 +574,22 @@ function App() {
               <span className="player-role">HOST</span>
             </div>
 
-            {players.map((player) => (
-              <div className="room-player" key={player.user._id}>
-                <div>
-                  <strong>{player.user.username}</strong>
-                  <small>{player.connected ? 'CONNECTED' : 'DISCONNECTED'}</small>
+            {players
+              .filter(
+                (player) =>
+                  String(player.user._id) !== String(session.gameMaster._id)
+              )
+              .map((player) => (
+                <div className="room-player" key={player.user._id}>
+                  <div>
+                    <strong>{player.user.username}</strong>
+                    <small>
+                      {player.connected ? 'CONNECTED' : 'DISCONNECTED'}
+                    </small>
+                  </div>
+                  <span className="player-score">{player.score} PTS</span>
                 </div>
-                <span className="player-score">{player.score} PTS</span>
-              </div>
-            ))}
+              ))}
 
             <p className="room-player-count">
               {roomData.connectedPlayers} connected player(s), excluding the Game Master
@@ -441,102 +597,134 @@ function App() {
           </section>
 
           <section className="room-game-panel">
-            {currentRound?.status === 'waiting' && isGameMaster && (
+            {session.status === 'paused' && (
               <>
-                <h2>YOUR QUESTION IS READY</h2>
-                <p>Share the room with your players, then start the round.</p>
-                <button
-                  className="room-primary-button"
-                  onClick={startRound}
-                  disabled={loading}
-                >
-                  {loading ? 'PLEASE WAIT...' : 'START ROUND'}
-                </button>
-              </>
-            )}
+                <h2>GAME PAUSED</h2>
+                <p>
+                  The game is waiting for an available Game Master.
+                </p>
 
-            {!currentRound && isGameMaster && session.status === 'waiting' && (
-              <>
-                <h2>CREATE A QUESTION</h2>
-                <p>Enter a question and its correct answer.</p>
-
-                <input
-                  value={question}
-                  onChange={(e) => setQuestion(e.target.value)}
-                  placeholder="Enter your question"
-                />
-
-                <input
-                  value={answer}
-                  onChange={(e) => setAnswer(e.target.value)}
-                  placeholder="Enter the correct answer"
-                />
-
-                <label className="duration-label">
-                  ROUND DURATION (SECONDS)
-                </label>
-
-                <input
-                  type="number"
-                  min="1"
-                  max="3600"
-                  value={duration}
-                  onChange={(e) => setDuration(e.target.value)}
-                />
-
-                <button
-                  className="room-primary-button"
-                  onClick={createRound}
-                  disabled={loading || !question.trim() || !answer.trim()}
-                >
-                  {loading ? 'PLEASE WAIT...' : 'CREATE QUESTION'}
-                </button>
-              </>
-            )}
-
-            {!isGameMaster && !currentRound && (
-              <>
-                <h2>WAITING FOR THE GAME MASTER</h2>
-                <p>The Game Master will create and start the next question.</p>
-              </>
-            )}
-
-            {currentRound?.type === 'ROUND_STARTED' && (
-              <>
-                <div className="round-timer">{remainingTime}s</div>
-                <h2>{currentRound.question}</h2>
-
-                {!isGameMaster && (
+                {currentRound?.question && (
                   <>
-                    <p>Attempts remaining: {attemptsRemaining}</p>
-                    <input
-                      value={guess}
-                      onChange={(e) => setGuess(e.target.value)}
-                      placeholder="Enter your answer"
-                      disabled={attemptsRemaining === 0 || remainingTime === 0}
-                    />
-                    <button
-                      className="room-primary-button"
-                      onClick={submitGuess}
-                      disabled={loading || !guess.trim() || attemptsRemaining === 0}
-                    >
-                      SUBMIT GUESS
-                    </button>
+                    <h3>{currentRound.question}</h3>
+                    <div className="round-timer">{remainingTime}s remaining</div>
                   </>
                 )}
-
-                {isGameMaster && (
-                  <p>Players are now submitting their guesses.</p>
-                )}
               </>
             )}
 
-            {currentRound && currentRound.status === 'waiting' && !isGameMaster && (
-              <p>Get ready! The Game Master is preparing the round.</p>
-            )}
+            {session.status !== 'paused' &&
+              currentRound?.status === 'waiting' &&
+              isGameMaster && (
+                <>
+                  <h2>YOUR QUESTION IS READY</h2>
+                  <p>Share the room with your players, then start the round.</p>
+                  <button
+                    className="room-primary-button"
+                    onClick={startRound}
+                    disabled={loading}
+                  >
+                    {loading ? 'PLEASE WAIT...' : 'START ROUND'}
+                  </button>
+                </>
+              )}
+
+            {!currentRound &&
+              isGameMaster &&
+              session.status === 'waiting' && (
+                <>
+                  <h2>CREATE A QUESTION</h2>
+                  <p>Enter a question and its correct answer.</p>
+
+                  <input
+                    value={question}
+                    onChange={(e) => setQuestion(e.target.value)}
+                    placeholder="Enter your question"
+                  />
+
+                  <input
+                    value={answer}
+                    onChange={(e) => setAnswer(e.target.value)}
+                    placeholder="Enter the correct answer"
+                  />
+
+                  <label className="duration-label">
+                    ROUND DURATION (SECONDS)
+                  </label>
+
+                  <input
+                    type="number"
+                    min="1"
+                    max="3600"
+                    value={duration}
+                    onChange={(e) => setDuration(e.target.value)}
+                  />
+
+                  <button
+                    className="room-primary-button"
+                    onClick={createRound}
+                    disabled={loading || !question.trim() || !answer.trim()}
+                  >
+                    {loading ? 'PLEASE WAIT...' : 'CREATE QUESTION'}
+                  </button>
+                </>
+              )}
+
+            {!isGameMaster &&
+              !currentRound &&
+              session.status === 'waiting' && (
+                <>
+                  <h2>WAITING FOR THE GAME MASTER</h2>
+                  <p>The Game Master will create and start the next question.</p>
+                </>
+              )}
+
+            {currentRound?.type === 'ROUND_STARTED' &&
+              session.status === 'active' && (
+                <>
+                  <div className="round-timer">{remainingTime}s</div>
+                  <h2>{currentRound.question}</h2>
+
+                  {!isGameMaster && (
+                    <>
+                      <p>Attempts remaining: {attemptsRemaining}</p>
+                      <input
+                        value={guess}
+                        onChange={(e) => setGuess(e.target.value)}
+                        placeholder="Enter your answer"
+                        disabled={
+                          attemptsRemaining === 0 || remainingTime === 0
+                        }
+                      />
+                      <button
+                        className="room-primary-button"
+                        onClick={submitGuess}
+                        disabled={
+                          loading ||
+                          !guess.trim() ||
+                          attemptsRemaining === 0 ||
+                          remainingTime === 0
+                        }
+                      >
+                        SUBMIT GUESS
+                      </button>
+                    </>
+                  )}
+
+                  {isGameMaster && (
+                    <p>Players are now submitting their guesses.</p>
+                  )}
+                </>
+              )}
+
+            {currentRound &&
+              currentRound.status === 'waiting' &&
+              !isGameMaster &&
+              session.status === 'waiting' && (
+                <p>Get ready! The Game Master is preparing the round.</p>
+              )}
           </section>
 
-          {/* Room chat */}
           <section className="room-chat-panel">
             <div className="room-chat-heading">
               <div>

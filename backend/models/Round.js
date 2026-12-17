@@ -1,4 +1,3 @@
-
 const mongoose = require("mongoose");
 
 const roundSchema = new mongoose.Schema(
@@ -26,9 +25,14 @@ const roundSchema = new mongoose.Schema(
       default: 60
     },
 
+    remainingTime: {
+      type: Number,
+      default: null
+    },
+
     status: {
       type: String,
-      enum: ["waiting", "active", "won", "expired"],
+      enum: ["waiting", "active", "paused", "won", "expired"],
       default: "waiting"
     },
 
@@ -73,6 +77,11 @@ const roundSchema = new mongoose.Schema(
     },
 
     endedAt: {
+      type: Date,
+      default: null
+    },
+
+    pausedAt: {
       type: Date,
       default: null
     }
