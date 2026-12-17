@@ -1,105 +1,106 @@
+import { useState, useEffect, useRef } from "react";
+import "./App.css";
 
-import { useState, useEffect, useRef } from 'react'
-import './App.css'
-
-const API = 'http://localhost:5000/api/game-sessions'
-const WS_URL = 'ws://localhost:5000'
+const API = "https://guessmaster-backend-t1ri.onrender.com/api/game-sessions";
+const WS_URL = "wss://guessmaster-backend-t1ri.onrender.com";
 
 function App() {
-  const [roomCode, setRoomCode] = useState('')
-  const [username, setUsername] = useState('')
-  const [usernameAction, setUsernameAction] = useState(null)
-  const [loading, setLoading] = useState(false)
-  const [message, setMessage] = useState('')
-  const [error, setError] = useState('')
-  const [screen, setScreen] = useState('home')
+  const [roomCode, setRoomCode] = useState("");
+  const [username, setUsername] = useState("");
+  const [usernameAction, setUsernameAction] = useState(null);
+  const [loading, setLoading] = useState(false);
+  const [message, setMessage] = useState("");
+  const [error, setError] = useState("");
+  const [screen, setScreen] = useState("home");
 
-  const [currentUser, setCurrentUser] = useState(null)
-  const [roomData, setRoomData] = useState(null)
-  const [currentRound, setCurrentRound] = useState(null)
-  const [isRoundPaused, setIsRoundPaused] = useState(false)
+  const [currentUser, setCurrentUser] = useState(null);
+  const [roomData, setRoomData] = useState(null);
+  const [currentRound, setCurrentRound] = useState(null);
+  const [isRoundPaused, setIsRoundPaused] = useState(false);
 
-  const [question, setQuestion] = useState('')
-  const [answer, setAnswer] = useState('')
-  const [duration, setDuration] = useState(60)
-  const [guess, setGuess] = useState('')
-  const [attemptsRemaining, setAttemptsRemaining] = useState(3)
-  const [remainingTime, setRemainingTime] = useState(60)
+  const [question, setQuestion] = useState("");
+  const [answer, setAnswer] = useState("");
+  const [duration, setDuration] = useState(60);
+  const [guess, setGuess] = useState("");
+  const [attemptsRemaining, setAttemptsRemaining] = useState(3);
+  const [remainingTime, setRemainingTime] = useState(60);
 
-  const [chatMessages, setChatMessages] = useState([])
-  const [chatInput, setChatInput] = useState('')
+  const [chatMessages, setChatMessages] = useState([]);
+  const [chatInput, setChatInput] = useState("");
 
-  const socketRef = useRef(null)
-  const chatEndRef = useRef(null)
+  const socketRef = useRef(null);
+  const chatEndRef = useRef(null);
 
   const fetchRoom = async (code) => {
-    const response = await fetch(`${API}/${code}`)
-    const data = await response.json()
+    const response = await fetch(`${API}/${code}`);
+    const data = await response.json();
 
     if (!response.ok) {
-      throw new Error(data.message || 'Could not load room.')
+      throw new Error(data.message || "Could not load room.");
     }
 
-    setRoomData(data)
-    return data
-  }
+    setRoomData(data);
+    return data;
+  };
 
   const connectToRoom = (user, code) => {
-    setCurrentUser(user)
-    setUsernameAction(null)
-    setChatMessages([])
-    setChatInput('')
+    setCurrentUser(user);
+    setUsernameAction(null);
+    setChatMessages([]);
+    setChatInput("");
 
     localStorage.setItem(
-      'guessmasterSession',
+      "guessmasterSession",
       JSON.stringify({
         userId: user._id,
         username: user.username,
         roomCode: code,
-      })
-    )
+      }),
+    );
 
     if (socketRef.current) {
-      socketRef.current.close()
+      socketRef.current.close();
     }
 
-    const socket = new WebSocket(WS_URL)
-    socketRef.current = socket
+    const socket = new WebSocket(WS_URL);
+    socketRef.current = socket;
 
     socket.onopen = () => {
-      socket.send(JSON.stringify({
-        type: 'JOIN_ROOM',
-        roomCode: code,
-        userId: user._id,
-      }))
-    }
+      socket.send(
+        JSON.stringify({
+          type: "JOIN_ROOM",
+          roomCode: code,
+          userId: user._id,
+        }),
+      );
+    };
 
     socket.onmessage = async (event) => {
-      const data = JSON.parse(event.data)
+      const data = JSON.parse(event.data);
 
-      if (data.type === 'ROOM_JOINED') {
+      if (data.type === "ROOM_JOINED") {
         try {
-          const room = await fetchRoom(code)
+          const room = await fetchRoom(code);
 
-          if (room.gameSession.status === 'paused') {
-            setIsRoundPaused(true)
+          if (room.gameSession.status === "paused") {
+            setIsRoundPaused(true);
           } else {
-            setIsRoundPaused(false)
+            setIsRoundPaused(false);
           }
 
-          setScreen('room')
-          setMessage('Connected to game room!')
-          setError('')
+          setScreen("room");
+          setMessage("Connected to game room!");
+          setError("");
         } catch (err) {
-          setError(err.message)
+          setError(err.message);
         }
       }
 
-      if (data.type === 'ERROR') {
-        setError(data.message)
+      if (data.type === "ERROR") {
+        setError(data.message);
       }
 
-      if (data.type === 'ROOM_MESSAGE') {
+      if (data.type === "ROOM_MESSAGE") {
         setChatMessages((previousMessages) => [
           ...previousMessages,
           {
@@ -107,233 +108,235 @@ function App() {
             userId: data.userId,
             message: data.message,
           },
-        ])
+        ]);
       }
 
       if (
-        data.type === 'PLAYER_RECONNECTED' ||
-        data.type === 'PLAYER_DISCONNECTED' ||
-        data.type === 'SCORES_UPDATED' ||
-        data.type === 'GAME_MASTER_CHANGED'
+        data.type === "PLAYER_RECONNECTED" ||
+        data.type === "PLAYER_DISCONNECTED" ||
+        data.type === "SCORES_UPDATED" ||
+        data.type === "GAME_MASTER_CHANGED"
       ) {
         try {
-          await fetchRoom(code)
+          await fetchRoom(code);
 
-          if (data.type === 'GAME_MASTER_CHANGED') {
-            setMessage('The Game Master has changed.')
+          if (data.type === "GAME_MASTER_CHANGED") {
+            setMessage("The Game Master has changed.");
           }
         } catch (err) {
-          setError(err.message)
+          setError(err.message);
         }
       }
 
-      if (data.type === 'GAME_PAUSED') {
-        setIsRoundPaused(true)
+      if (data.type === "GAME_PAUSED") {
+        setIsRoundPaused(true);
 
-        if (typeof data.remainingTime === 'number') {
-          setRemainingTime(data.remainingTime)
+        if (typeof data.remainingTime === "number") {
+          setRemainingTime(data.remainingTime);
         }
 
-        setMessage(data.message || 'The game is paused.')
-        await fetchRoom(code)
+        setMessage(data.message || "The game is paused.");
+        await fetchRoom(code);
       }
 
-      if (data.type === 'GAME_RESUMED') {
-        setIsRoundPaused(false)
+      if (data.type === "GAME_RESUMED") {
+        setIsRoundPaused(false);
 
         if (data.question) {
           setCurrentRound({
-            type: 'ROUND_STARTED',
-            status: 'active',
+            type: "ROUND_STARTED",
+            status: "active",
             question: data.question,
             duration: data.duration,
             startedAt: data.startedAt,
-          })
+          });
 
-          setRemainingTime(data.remainingTime ?? data.duration)
+          setRemainingTime(data.remainingTime ?? data.duration);
         }
 
-        setMessage(data.message || 'The game has resumed.')
-        await fetchRoom(code)
+        setMessage(data.message || "The game has resumed.");
+        await fetchRoom(code);
       }
 
-      if (data.type === 'ROUND_STARTED') {
+      if (data.type === "ROUND_STARTED") {
         setCurrentRound({
           ...data,
-          status: 'active',
-        })
+          status: "active",
+        });
 
-        setIsRoundPaused(false)
-        setAttemptsRemaining(3)
-        setGuess('')
-        setRemainingTime(data.duration)
+        setIsRoundPaused(false);
+        setAttemptsRemaining(3);
+        setGuess("");
+        setRemainingTime(data.duration);
 
         setRoomData((previousRoom) => {
-          if (!previousRoom) return previousRoom
+          if (!previousRoom) return previousRoom;
 
           return {
             ...previousRoom,
             gameSession: {
               ...previousRoom.gameSession,
-              status: 'active',
+              status: "active",
             },
-          }
-        })
+          };
+        });
 
-        setMessage('The round has started!')
+        setMessage("The round has started!");
       }
 
-      if (data.type === 'GUESS_SUBMITTED') {
+      if (data.type === "GUESS_SUBMITTED") {
         if (data.userId === user._id) {
-          setAttemptsRemaining(data.attemptsRemaining)
-          setMessage(data.isCorrect ? 'Correct guess!' : 'Wrong guess!')
+          setAttemptsRemaining(data.attemptsRemaining);
+          setMessage(data.isCorrect ? "Correct guess!" : "Wrong guess!");
         }
       }
 
-      if (data.type === 'ROUND_WON') {
-        setMessage('We have a winner! Answer: ' + data.answer)
-        setCurrentRound(null)
-        setIsRoundPaused(false)
-        setAttemptsRemaining(3)
-        await fetchRoom(code)
+      if (data.type === "ROUND_WON") {
+        setMessage("We have a winner! Answer: " + data.answer);
+        setCurrentRound(null);
+        setIsRoundPaused(false);
+        setAttemptsRemaining(3);
+        await fetchRoom(code);
       }
 
-      if (data.type === 'ROUND_EXPIRED') {
-        setMessage('Time is up! The answer was: ' + data.answer)
-        setCurrentRound(null)
-        setIsRoundPaused(false)
-        await fetchRoom(code)
+      if (data.type === "ROUND_EXPIRED") {
+        setMessage("Time is up! The answer was: " + data.answer);
+        setCurrentRound(null);
+        setIsRoundPaused(false);
+        await fetchRoom(code);
       }
 
-      if (data.type === 'SESSION_DELETED') {
-        localStorage.removeItem('guessmasterSession')
+      if (data.type === "SESSION_DELETED") {
+        localStorage.removeItem("guessmasterSession");
 
-        setError(data.message)
-        setScreen('home')
-        setRoomData(null)
-        setCurrentUser(null)
-        setCurrentRound(null)
-        setIsRoundPaused(false)
-        setChatMessages([])
-        setUsernameAction(null)
+        setError(data.message);
+        setScreen("home");
+        setRoomData(null);
+        setCurrentUser(null);
+        setCurrentRound(null);
+        setIsRoundPaused(false);
+        setChatMessages([]);
+        setUsernameAction(null);
       }
-    }
+    };
 
     socket.onerror = () => {
-      setError('WebSocket connection error.')
-    }
+      setError("WebSocket connection error.");
+    };
 
     socket.onclose = () => {
-      console.log('Disconnected from game room')
-    }
-  }
+      console.log("Disconnected from game room");
+    };
+  };
 
   const sendChatMessage = (event) => {
-    event.preventDefault()
+    event.preventDefault();
 
-    const cleanedMessage = chatInput.trim()
+    const cleanedMessage = chatInput.trim();
 
-    if (!cleanedMessage) return
+    if (!cleanedMessage) return;
 
-    const socket = socketRef.current
+    const socket = socketRef.current;
 
     if (!socket || socket.readyState !== WebSocket.OPEN) {
-      setError('Chat is not connected. Please reconnect to the room.')
-      return
+      setError("Chat is not connected. Please reconnect to the room.");
+      return;
     }
 
-    socket.send(JSON.stringify({
-      type: 'ROOM_MESSAGE',
-      message: cleanedMessage,
-    }))
+    socket.send(
+      JSON.stringify({
+        type: "ROOM_MESSAGE",
+        message: cleanedMessage,
+      }),
+    );
 
-    setChatInput('')
-    setError('')
-  }
+    setChatInput("");
+    setError("");
+  };
 
   const createGame = async () => {
-    const cleanedUsername = username.trim()
+    const cleanedUsername = username.trim();
 
     if (!cleanedUsername) {
-      setError('Enter your username first.')
-      return
+      setError("Enter your username first.");
+      return;
     }
 
-    setLoading(true)
-    setError('')
-    setMessage('')
+    setLoading(true);
+    setError("");
+    setMessage("");
 
     try {
       const response = await fetch(`${API}/create`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ username: cleanedUsername }),
-      })
+      });
 
-      const data = await response.json()
+      const data = await response.json();
 
       if (!response.ok) {
-        throw new Error(data.message)
+        throw new Error(data.message);
       }
 
-      connectToRoom(data.user, data.gameSession.roomCode)
+      connectToRoom(data.user, data.gameSession.roomCode);
     } catch (err) {
-      setError(err.message || 'Could not create room.')
+      setError(err.message || "Could not create room.");
     } finally {
-      setLoading(false)
+      setLoading(false);
     }
-  }
+  };
 
   const joinGame = async () => {
-    const cleanedUsername = username.trim()
+    const cleanedUsername = username.trim();
 
     if (!cleanedUsername) {
-      setError('Enter your username first.')
-      return
+      setError("Enter your username first.");
+      return;
     }
 
     if (!roomCode.trim()) {
-      setError('Enter a room code first.')
-      return
+      setError("Enter a room code first.");
+      return;
     }
 
-    setLoading(true)
-    setError('')
-    setMessage('')
+    setLoading(true);
+    setError("");
+    setMessage("");
 
     try {
       const response = await fetch(`${API}/join`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           username: cleanedUsername,
           roomCode: roomCode.trim().toUpperCase(),
         }),
-      })
+      });
 
-      const data = await response.json()
+      const data = await response.json();
 
       if (!response.ok) {
-        throw new Error(data.message)
+        throw new Error(data.message);
       }
 
-      connectToRoom(data.user, data.gameSession.roomCode)
+      connectToRoom(data.user, data.gameSession.roomCode);
     } catch (err) {
-      setError(err.message || 'Could not join room.')
+      setError(err.message || "Could not join room.");
     } finally {
-      setLoading(false)
+      setLoading(false);
     }
-  }
+  };
 
   const createRound = async () => {
-    setLoading(true)
-    setError('')
-    setMessage('')
+    setLoading(true);
+    setError("");
+    setMessage("");
 
     try {
       const response = await fetch(`${API}/rounds/create`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           roomCode: roomData.gameSession.roomCode,
           userId: currentUser._id,
@@ -341,209 +344,205 @@ function App() {
           answer,
           duration: Number(duration),
         }),
-      })
+      });
 
-      const data = await response.json()
+      const data = await response.json();
 
       if (!response.ok) {
-        throw new Error(data.message)
+        throw new Error(data.message);
       }
 
-      setCurrentRound(data.round)
-      setMessage('Question created. You can now start the round.')
-      setQuestion('')
-      setAnswer('')
+      setCurrentRound(data.round);
+      setMessage("Question created. You can now start the round.");
+      setQuestion("");
+      setAnswer("");
     } catch (err) {
-      setError(err.message)
+      setError(err.message);
     } finally {
-      setLoading(false)
+      setLoading(false);
     }
-  }
+  };
 
   const startRound = async () => {
-    setLoading(true)
-    setError('')
+    setLoading(true);
+    setError("");
 
     try {
       const response = await fetch(`${API}/rounds/start`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           roomCode: roomData.gameSession.roomCode,
           userId: currentUser._id,
         }),
-      })
+      });
 
-      const data = await response.json()
+      const data = await response.json();
 
       if (!response.ok) {
-        throw new Error(data.message)
+        throw new Error(data.message);
       }
 
-      setMessage('Round started!')
+      setMessage("Round started!");
     } catch (err) {
-      setError(err.message)
+      setError(err.message);
     } finally {
-      setLoading(false)
+      setLoading(false);
     }
-  }
+  };
 
   const submitGuess = async () => {
     if (!guess.trim()) {
-      setError('Enter your guess first.')
-      return
+      setError("Enter your guess first.");
+      return;
     }
 
-    setLoading(true)
-    setError('')
+    setLoading(true);
+    setError("");
 
     try {
       const response = await fetch(`${API}/rounds/guess`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           roomCode: roomData.gameSession.roomCode,
           userId: currentUser._id,
           guess,
         }),
-      })
+      });
 
-      const data = await response.json()
+      const data = await response.json();
 
       if (!response.ok) {
-        throw new Error(data.message)
+        throw new Error(data.message);
       }
 
-      setGuess('')
-      setAttemptsRemaining(data.attemptsRemaining ?? 3)
-      setMessage(data.message)
-      await fetchRoom(roomData.gameSession.roomCode)
+      setGuess("");
+      setAttemptsRemaining(data.attemptsRemaining ?? 3);
+      setMessage(data.message);
+      await fetchRoom(roomData.gameSession.roomCode);
     } catch (err) {
-      setError(err.message)
+      setError(err.message);
     } finally {
-      setLoading(false)
+      setLoading(false);
     }
-  }
+  };
 
   const copyRoomCode = async () => {
     try {
-      await navigator.clipboard.writeText(roomData.gameSession.roomCode)
-      setMessage('Room code copied!')
+      await navigator.clipboard.writeText(roomData.gameSession.roomCode);
+      setMessage("Room code copied!");
     } catch {
-      setMessage('Room code: ' + roomData.gameSession.roomCode)
+      setMessage("Room code: " + roomData.gameSession.roomCode);
     }
-  }
+  };
 
   const leaveRoom = () => {
-    localStorage.removeItem('guessmasterSession')
+    localStorage.removeItem("guessmasterSession");
 
-    socketRef.current?.close()
-    socketRef.current = null
+    socketRef.current?.close();
+    socketRef.current = null;
 
-    setScreen('home')
-    setCurrentUser(null)
-    setRoomData(null)
-    setCurrentRound(null)
-    setIsRoundPaused(false)
-    setChatMessages([])
-    setChatInput('')
-    setUsernameAction(null)
-    setMessage('')
-    setError('')
-  }
+    setScreen("home");
+    setCurrentUser(null);
+    setRoomData(null);
+    setCurrentRound(null);
+    setIsRoundPaused(false);
+    setChatMessages([]);
+    setChatInput("");
+    setUsernameAction(null);
+    setMessage("");
+    setError("");
+  };
 
   // Automatically reconnect the saved player after a page refresh.
   useEffect(() => {
-    const savedSession = localStorage.getItem('guessmasterSession')
+    const savedSession = localStorage.getItem("guessmasterSession");
 
-    if (!savedSession) return
+    if (!savedSession) return;
 
-    let cancelled = false
+    let cancelled = false;
 
     const reconnectPlayer = async () => {
       try {
-        const saved = JSON.parse(savedSession)
+        const saved = JSON.parse(savedSession);
 
         if (!saved.userId || !saved.roomCode) {
-          throw new Error('Saved session is invalid.')
+          throw new Error("Saved session is invalid.");
         }
 
         const response = await fetch(`${API}/join`, {
-          method: 'POST',
+          method: "POST",
           headers: {
-            'Content-Type': 'application/json',
+            "Content-Type": "application/json",
           },
           body: JSON.stringify({
             userId: saved.userId,
             roomCode: saved.roomCode,
           }),
-        })
+        });
 
-        const data = await response.json()
+        const data = await response.json();
 
         if (!response.ok) {
-          throw new Error(data.message || 'Could not reconnect.')
+          throw new Error(data.message || "Could not reconnect.");
         }
 
-        if (cancelled) return
+        if (cancelled) return;
 
-        setRoomCode(saved.roomCode)
-        setUsername(saved.username || data.user.username || '')
-        connectToRoom(data.user, saved.roomCode)
+        setRoomCode(saved.roomCode);
+        setUsername(saved.username || data.user.username || "");
+        connectToRoom(data.user, saved.roomCode);
       } catch (err) {
         if (!cancelled) {
-          setError(err.message)
+          setError(err.message);
         }
       }
-    }
+    };
 
-    reconnectPlayer()
+    reconnectPlayer();
 
     return () => {
-      cancelled = true
-    }
-  }, [])
+      cancelled = true;
+    };
+  }, []);
 
   useEffect(() => {
-    chatEndRef.current?.scrollIntoView({ behavior: 'smooth' })
-  }, [chatMessages])
+    chatEndRef.current?.scrollIntoView({ behavior: "smooth" });
+  }, [chatMessages]);
 
   useEffect(() => {
-    if (
-      !currentRound?.startedAt ||
-      !currentRound?.duration ||
-      isRoundPaused
-    ) {
-      return
+    if (!currentRound?.startedAt || !currentRound?.duration || isRoundPaused) {
+      return;
     }
 
     const updateTimer = () => {
-      const start = new Date(currentRound.startedAt).getTime()
-      const end = start + currentRound.duration * 1000
-      const seconds = Math.max(0, Math.ceil((end - Date.now()) / 1000))
-      setRemainingTime(seconds)
-    }
+      const start = new Date(currentRound.startedAt).getTime();
+      const end = start + currentRound.duration * 1000;
+      const seconds = Math.max(0, Math.ceil((end - Date.now()) / 1000));
+      setRemainingTime(seconds);
+    };
 
-    updateTimer()
-    const interval = setInterval(updateTimer, 1000)
+    updateTimer();
+    const interval = setInterval(updateTimer, 1000);
 
-    return () => clearInterval(interval)
-  }, [currentRound, isRoundPaused])
+    return () => clearInterval(interval);
+  }, [currentRound, isRoundPaused]);
 
   useEffect(() => {
     return () => {
-      socketRef.current?.close()
-    }
-  }, [])
+      socketRef.current?.close();
+    };
+  }, []);
 
   const isGameMaster =
     roomData &&
     currentUser &&
-    String(roomData.gameSession.gameMaster._id) === String(currentUser._id)
+    String(roomData.gameSession.gameMaster._id) === String(currentUser._id);
 
-  if (screen === 'room' && roomData && currentUser) {
-    const session = roomData.gameSession
-    const players = session.players || []
+  if (screen === "room" && roomData && currentUser) {
+    const session = roomData.gameSession;
+    const players = session.players || [];
 
     return (
       <main className="game-room-page">
@@ -563,11 +562,11 @@ function App() {
 
           <div className="room-status">
             <span className="connection-dot"></span>
-            {session.status === 'active'
-              ? 'ROUND IN PROGRESS'
-              : session.status === 'paused'
-                ? 'GAME PAUSED'
-                : 'WAITING FOR PLAYERS'}
+            {session.status === "active"
+              ? "ROUND IN PROGRESS"
+              : session.status === "paused"
+                ? "GAME PAUSED"
+                : "WAITING FOR PLAYERS"}
           </div>
 
           <section className="room-players-panel">
@@ -584,14 +583,14 @@ function App() {
             {players
               .filter(
                 (player) =>
-                  String(player.user._id) !== String(session.gameMaster._id)
+                  String(player.user._id) !== String(session.gameMaster._id),
               )
               .map((player) => (
                 <div className="room-player" key={player.user._id}>
                   <div>
                     <strong>{player.user.username}</strong>
                     <small>
-                      {player.connected ? 'CONNECTED' : 'DISCONNECTED'}
+                      {player.connected ? "CONNECTED" : "DISCONNECTED"}
                     </small>
                   </div>
                   <span className="player-score">{player.score} PTS</span>
@@ -599,29 +598,30 @@ function App() {
               ))}
 
             <p className="room-player-count">
-              {roomData.connectedPlayers} connected player(s), excluding the Game Master
+              {roomData.connectedPlayers} connected player(s), excluding the
+              Game Master
             </p>
           </section>
 
           <section className="room-game-panel">
-            {session.status === 'paused' && (
+            {session.status === "paused" && (
               <>
                 <h2>GAME PAUSED</h2>
-                <p>
-                  The game is waiting for an available Game Master.
-                </p>
+                <p>The game is waiting for an available Game Master.</p>
 
                 {currentRound?.question && (
                   <>
                     <h3>{currentRound.question}</h3>
-                    <div className="round-timer">{remainingTime}s remaining</div>
+                    <div className="round-timer">
+                      {remainingTime}s remaining
+                    </div>
                   </>
                 )}
               </>
             )}
 
-            {session.status !== 'paused' &&
-              currentRound?.status === 'waiting' &&
+            {session.status !== "paused" &&
+              currentRound?.status === "waiting" &&
               isGameMaster && (
                 <>
                   <h2>YOUR QUESTION IS READY</h2>
@@ -631,63 +631,59 @@ function App() {
                     onClick={startRound}
                     disabled={loading}
                   >
-                    {loading ? 'PLEASE WAIT...' : 'START ROUND'}
+                    {loading ? "PLEASE WAIT..." : "START ROUND"}
                   </button>
                 </>
               )}
 
-            {!currentRound &&
-              isGameMaster &&
-              session.status === 'waiting' && (
-                <>
-                  <h2>CREATE A QUESTION</h2>
-                  <p>Enter a question and its correct answer.</p>
+            {!currentRound && isGameMaster && session.status === "waiting" && (
+              <>
+                <h2>CREATE A QUESTION</h2>
+                <p>Enter a question and its correct answer.</p>
 
-                  <input
-                    value={question}
-                    onChange={(e) => setQuestion(e.target.value)}
-                    placeholder="Enter your question"
-                  />
+                <input
+                  value={question}
+                  onChange={(e) => setQuestion(e.target.value)}
+                  placeholder="Enter your question"
+                />
 
-                  <input
-                    value={answer}
-                    onChange={(e) => setAnswer(e.target.value)}
-                    placeholder="Enter the correct answer"
-                  />
+                <input
+                  value={answer}
+                  onChange={(e) => setAnswer(e.target.value)}
+                  placeholder="Enter the correct answer"
+                />
 
-                  <label className="duration-label">
-                    ROUND DURATION (SECONDS)
-                  </label>
+                <label className="duration-label">
+                  ROUND DURATION (SECONDS)
+                </label>
 
-                  <input
-                    type="number"
-                    min="1"
-                    max="3600"
-                    value={duration}
-                    onChange={(e) => setDuration(e.target.value)}
-                  />
+                <input
+                  type="number"
+                  min="1"
+                  max="3600"
+                  value={duration}
+                  onChange={(e) => setDuration(e.target.value)}
+                />
 
-                  <button
-                    className="room-primary-button"
-                    onClick={createRound}
-                    disabled={loading || !question.trim() || !answer.trim()}
-                  >
-                    {loading ? 'PLEASE WAIT...' : 'CREATE QUESTION'}
-                  </button>
-                </>
-              )}
+                <button
+                  className="room-primary-button"
+                  onClick={createRound}
+                  disabled={loading || !question.trim() || !answer.trim()}
+                >
+                  {loading ? "PLEASE WAIT..." : "CREATE QUESTION"}
+                </button>
+              </>
+            )}
 
-            {!isGameMaster &&
-              !currentRound &&
-              session.status === 'waiting' && (
-                <>
-                  <h2>WAITING FOR THE GAME MASTER</h2>
-                  <p>The Game Master will create and start the next question.</p>
-                </>
-              )}
+            {!isGameMaster && !currentRound && session.status === "waiting" && (
+              <>
+                <h2>WAITING FOR THE GAME MASTER</h2>
+                <p>The Game Master will create and start the next question.</p>
+              </>
+            )}
 
-            {currentRound?.type === 'ROUND_STARTED' &&
-              session.status === 'active' && (
+            {currentRound?.type === "ROUND_STARTED" &&
+              session.status === "active" && (
                 <>
                   <div className="round-timer">{remainingTime}s</div>
                   <h2>{currentRound.question}</h2>
@@ -725,9 +721,9 @@ function App() {
               )}
 
             {currentRound &&
-              currentRound.status === 'waiting' &&
+              currentRound.status === "waiting" &&
               !isGameMaster &&
-              session.status === 'waiting' && (
+              session.status === "waiting" && (
                 <p>Get ready! The Game Master is preparing the round.</p>
               )}
           </section>
@@ -748,29 +744,29 @@ function App() {
               ) : (
                 chatMessages.map((chat) => {
                   const isOwnMessage =
-                    String(chat.userId) === String(currentUser._id)
+                    String(chat.userId) === String(currentUser._id);
 
                   const sender =
                     String(session.gameMaster._id) === String(chat.userId)
                       ? session.gameMaster.username
                       : players.find(
                           (player) =>
-                            String(player.user._id) === String(chat.userId)
-                        )?.user.username || 'Unknown player'
+                            String(player.user._id) === String(chat.userId),
+                        )?.user.username || "Unknown player";
 
                   return (
                     <div
                       key={chat.id}
                       className={`chat-message ${
-                        isOwnMessage ? 'own-message' : ''
+                        isOwnMessage ? "own-message" : ""
                       }`}
                     >
                       <div className="chat-message-header">
-                        <strong>{isOwnMessage ? 'You' : sender}</strong>
+                        <strong>{isOwnMessage ? "You" : sender}</strong>
                       </div>
                       <p className="chat-message-text">{chat.message}</p>
                     </div>
-                  )
+                  );
                 })
               )}
 
@@ -802,7 +798,7 @@ function App() {
           {error && <div className="room-message error">{error}</div>}
         </section>
       </main>
-    )
+    );
   }
 
   return (
@@ -823,10 +819,10 @@ function App() {
               top: `${(i * 61 + 9) % 100}%`,
               animationDelay: `${-(i % 15)}s`,
               animationDuration: `${7 + (i % 12)}s`,
-              '--particle-size': `${2 + (i % 6)}px`,
-              '--particle-color': `hsl(${(i * 47) % 360}, 100%, 72%)`,
-              '--drift-x': `${(i % 2 === 0 ? 1 : -1) * (15 + (i % 45))}px`,
-              '--drift-y': `${-20 - (i % 60)}px`,
+              "--particle-size": `${2 + (i % 6)}px`,
+              "--particle-color": `hsl(${(i * 47) % 360}, 100%, 72%)`,
+              "--drift-x": `${(i % 2 === 0 ? 1 : -1) * (15 + (i % 45))}px`,
+              "--drift-y": `${-20 - (i % 60)}px`,
             }}
           />
         ))}
@@ -852,8 +848,8 @@ function App() {
 
         <section className="play-panel">
           <p className="panel-intro">
-            Create a game and challenge your friends
-            to guess the correct answers!
+            Create a game and challenge your friends to guess the correct
+            answers!
           </p>
 
           {!usernameAction ? (
@@ -861,9 +857,9 @@ function App() {
               <button
                 className="create-button"
                 onClick={() => {
-                  setUsernameAction('create')
-                  setError('')
-                  setMessage('')
+                  setUsernameAction("create");
+                  setError("");
+                  setMessage("");
                 }}
               >
                 CREATE GAME
@@ -881,9 +877,9 @@ function App() {
                 <button
                   className="join-button"
                   onClick={() => {
-                    setUsernameAction('join')
-                    setError('')
-                    setMessage('')
+                    setUsernameAction("join");
+                    setError("");
+                    setMessage("");
                   }}
                 >
                   JOIN GAME
@@ -906,26 +902,26 @@ function App() {
 
               <button
                 className="create-button"
-                onClick={usernameAction === 'create' ? createGame : joinGame}
+                onClick={usernameAction === "create" ? createGame : joinGame}
                 disabled={
                   loading ||
                   !username.trim() ||
-                  (usernameAction === 'join' && !roomCode.trim())
+                  (usernameAction === "join" && !roomCode.trim())
                 }
               >
                 {loading
-                  ? 'PLEASE WAIT...'
-                  : usernameAction === 'create'
-                    ? 'CONTINUE TO CREATE GAME'
-                    : 'CONTINUE TO JOIN GAME'}
+                  ? "PLEASE WAIT..."
+                  : usernameAction === "create"
+                    ? "CONTINUE TO CREATE GAME"
+                    : "CONTINUE TO JOIN GAME"}
               </button>
 
               <button
                 type="button"
                 className="join-button"
                 onClick={() => {
-                  setUsernameAction(null)
-                  setError('')
+                  setUsernameAction(null);
+                  setError("");
                 }}
                 disabled={loading}
               >
@@ -937,8 +933,7 @@ function App() {
           <div className="panel-divider"></div>
 
           <p className="public-description">
-            Gather your friends and see who
-            can guess the answer first!
+            Gather your friends and see who can guess the answer first!
           </p>
 
           <div className="public-row">
@@ -961,19 +956,26 @@ function App() {
         <div className="discover-cards">
           <article className="discover-card card-purple">
             <h2>How to play?</h2>
-            <p>Join a room, listen to the question and be the first player to guess the correct answer.</p>
+            <p>
+              Join a room, listen to the question and be the first player to
+              guess the correct answer.
+            </p>
             <span className="card-decoration">?</span>
           </article>
 
           <article className="discover-card card-yellow">
             <h2>Challenge your friends</h2>
-            <p>Invite players into your room and compete to become the champion.</p>
+            <p>
+              Invite players into your room and compete to become the champion.
+            </p>
             <span className="card-decoration">✦</span>
           </article>
 
           <article className="discover-card card-pink">
             <h2>Become the winner!</h2>
-            <p>Get 10 points when you guess correctly and climb the leaderboard.</p>
+            <p>
+              Get 10 points when you guess correctly and climb the leaderboard.
+            </p>
             <span className="card-decoration">🏆</span>
           </article>
         </div>
@@ -983,7 +985,7 @@ function App() {
         GUESSMASTER! · THINK · GUESS · WIN
       </footer>
     </main>
-  )
+  );
 }
 
-export default App
+export default App;
