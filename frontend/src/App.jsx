@@ -1,0 +1,742 @@
+import { useState, useEffect, useRef } from 'react'
+import './App.css'
+
+const API = 'http://localhost:5000/api/game-sessions'
+const WS_URL = 'ws://localhost:5000'
+
+function App() {
+  const [roomCode, setRoomCode] = useState('')
+  const [loading, setLoading] = useState(false)
+  const [message, setMessage] = useState('')
+  const [error, setError] = useState('')
+  const [screen, setScreen] = useState('home')
+
+  const [currentUser, setCurrentUser] = useState(null)
+  const [roomData, setRoomData] = useState(null)
+  const [currentRound, setCurrentRound] = useState(null)
+
+  const [question, setQuestion] = useState('')
+  const [answer, setAnswer] = useState('')
+  const [duration, setDuration] = useState(60)
+  const [guess, setGuess] = useState('')
+  const [attemptsRemaining, setAttemptsRemaining] = useState(3)
+  const [remainingTime, setRemainingTime] = useState(60)
+
+  // Room chat state
+  const [chatMessages, setChatMessages] = useState([])
+  const [chatInput, setChatInput] = useState('')
+
+  const socketRef = useRef(null)
+  const chatEndRef = useRef(null)
+
+  const getUsername = () => {
+    const name = window.prompt('Enter your username:')
+    return name?.trim() || ''
+  }
+
+  const fetchRoom = async (code) => {
+    const response = await fetch(`${API}/${code}`)
+    const data = await response.json()
+
+    if (!response.ok) {
+      throw new Error(data.message || 'Could not load room.')
+    }
+
+    setRoomData(data)
+    return data
+  }
+
+  const connectToRoom = (user, code) => {
+    setCurrentUser(user)
+    setChatMessages([])
+    setChatInput('')
+
+    const socket = new WebSocket(WS_URL)
+    socketRef.current = socket
+
+    socket.onopen = () => {
+      socket.send(JSON.stringify({
+        type: 'JOIN_ROOM',
+        roomCode: code,
+        userId: user._id,
+      }))
+    }
+
+    socket.onmessage = async (event) => {
+      const data = JSON.parse(event.data)
+
+      if (data.type === 'ROOM_JOINED') {
+        try {
+          await fetchRoom(code)
+          setScreen('room')
+          setMessage('Connected to game room!')
+          setError('')
+        } catch (err) {
+          setError(err.message)
+        }
+      }
+
+      if (data.type === 'ERROR') {
+        setError(data.message)
+      }
+
+      if (data.type === 'ROOM_MESSAGE') {
+        setChatMessages((previousMessages) => [
+          ...previousMessages,
+          {
+            id: `${Date.now()}-${Math.random()}`,
+            userId: data.userId,
+            message: data.message,
+          },
+        ])
+      }
+
+      if (
+        data.type === 'PLAYER_RECONNECTED' ||
+        data.type === 'PLAYER_DISCONNECTED' ||
+        data.type === 'SCORES_UPDATED'
+      ) {
+        await fetchRoom(code)
+      }
+
+      if (data.type === 'ROUND_STARTED') {
+        setCurrentRound(data)
+        setAttemptsRemaining(3)
+        setGuess('')
+        setRemainingTime(data.duration)
+        setMessage('The round has started!')
+      }
+
+      if (data.type === 'GUESS_SUBMITTED') {
+        if (data.userId === user._id) {
+          setAttemptsRemaining(data.attemptsRemaining)
+          setMessage(data.isCorrect ? 'Correct guess!' : 'Wrong guess!')
+        }
+      }
+
+      if (data.type === 'ROUND_WON') {
+        setMessage('We have a winner! Answer: ' + data.answer)
+        setCurrentRound(null)
+        setAttemptsRemaining(3)
+        await fetchRoom(code)
+      }
+
+      if (data.type === 'ROUND_EXPIRED') {
+        setMessage('Time is up! The answer was: ' + data.answer)
+        setCurrentRound(null)
+        await fetchRoom(code)
+      }
+
+      if (data.type === 'SESSION_DELETED') {
+        setError(data.message)
+        setScreen('home')
+        setRoomData(null)
+        setCurrentUser(null)
+        setChatMessages([])
+      }
+    }
+
+    socket.onerror = () => {
+      setError('WebSocket connection error.')
+    }
+
+    socket.onclose = () => {
+      console.log('Disconnected from game room')
+    }
+  }
+
+  // Send a chat message to everyone in the room
+  const sendChatMessage = (event) => {
+    event.preventDefault()
+
+    const cleanedMessage = chatInput.trim()
+
+    if (!cleanedMessage) return
+
+    const socket = socketRef.current
+
+    if (!socket || socket.readyState !== WebSocket.OPEN) {
+      setError('Chat is not connected. Please reconnect to the room.')
+      return
+    }
+
+    socket.send(JSON.stringify({
+      type: 'ROOM_MESSAGE',
+      message: cleanedMessage,
+    }))
+
+    setChatInput('')
+    setError('')
+  }
+
+  const createGame = async () => {
+    const username = getUsername()
+    if (!username) return
+
+    setLoading(true)
+    setError('')
+    setMessage('')
+
+    try {
+      const response = await fetch(`${API}/create`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ username }),
+      })
+
+      const data = await response.json()
+
+      if (!response.ok) {
+        throw new Error(data.message)
+      }
+
+      connectToRoom(data.user, data.gameSession.roomCode)
+    } catch (err) {
+      setError(err.message || 'Could not create room.')
+    } finally {
+      setLoading(false)
+    }
+  }
+
+  const joinGame = async () => {
+    const username = getUsername()
+
+    if (!username || !roomCode.trim()) {
+      setError('Enter a room code first.')
+      return
+    }
+
+    setLoading(true)
+    setError('')
+    setMessage('')
+
+    try {
+      const response = await fetch(`${API}/join`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          username,
+          roomCode: roomCode.trim().toUpperCase(),
+        }),
+      })
+
+      const data = await response.json()
+
+      if (!response.ok) {
+        throw new Error(data.message)
+      }
+
+      connectToRoom(data.user, data.gameSession.roomCode)
+    } catch (err) {
+      setError(err.message || 'Could not join room.')
+    } finally {
+      setLoading(false)
+    }
+  }
+
+  const createRound = async () => {
+    setLoading(true)
+    setError('')
+    setMessage('')
+
+    try {
+      const response = await fetch(`${API}/rounds/create`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          roomCode: roomData.gameSession.roomCode,
+          userId: currentUser._id,
+          question,
+          answer,
+          duration: Number(duration),
+        }),
+      })
+
+      const data = await response.json()
+
+      if (!response.ok) {
+        throw new Error(data.message)
+      }
+
+      setCurrentRound(data.round)
+      setMessage('Question created. You can now start the round.')
+      setQuestion('')
+      setAnswer('')
+    } catch (err) {
+      setError(err.message)
+    } finally {
+      setLoading(false)
+    }
+  }
+
+  const startRound = async () => {
+    setLoading(true)
+    setError('')
+
+    try {
+      const response = await fetch(`${API}/rounds/start`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          roomCode: roomData.gameSession.roomCode,
+          userId: currentUser._id,
+        }),
+      })
+
+      const data = await response.json()
+
+      if (!response.ok) {
+        throw new Error(data.message)
+      }
+
+      setMessage('Round started!')
+    } catch (err) {
+      setError(err.message)
+    } finally {
+      setLoading(false)
+    }
+  }
+
+  const submitGuess = async () => {
+    if (!guess.trim()) {
+      setError('Enter your guess first.')
+      return
+    }
+
+    setLoading(true)
+    setError('')
+
+    try {
+      const response = await fetch(`${API}/rounds/guess`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          roomCode: roomData.gameSession.roomCode,
+          userId: currentUser._id,
+          guess,
+        }),
+      })
+
+      const data = await response.json()
+
+      if (!response.ok) {
+        throw new Error(data.message)
+      }
+
+      setGuess('')
+      setAttemptsRemaining(data.attemptsRemaining ?? 3)
+      setMessage(data.message)
+      await fetchRoom(roomData.gameSession.roomCode)
+    } catch (err) {
+      setError(err.message)
+    } finally {
+      setLoading(false)
+    }
+  }
+
+  const copyRoomCode = async () => {
+    try {
+      await navigator.clipboard.writeText(roomData.gameSession.roomCode)
+      setMessage('Room code copied!')
+    } catch {
+      setMessage('Room code: ' + roomData.gameSession.roomCode)
+    }
+  }
+
+  const leaveRoom = () => {
+    socketRef.current?.close()
+    socketRef.current = null
+
+    setScreen('home')
+    setCurrentUser(null)
+    setRoomData(null)
+    setCurrentRound(null)
+    setChatMessages([])
+    setChatInput('')
+    setMessage('')
+    setError('')
+  }
+
+  // Automatically scroll to the newest chat message
+  useEffect(() => {
+    chatEndRef.current?.scrollIntoView({ behavior: 'smooth' })
+  }, [chatMessages])
+
+  useEffect(() => {
+    if (!currentRound?.startedAt || !currentRound?.duration) return
+
+    const updateTimer = () => {
+      const start = new Date(currentRound.startedAt).getTime()
+      const end = start + currentRound.duration * 1000
+      const seconds = Math.max(0, Math.ceil((end - Date.now()) / 1000))
+      setRemainingTime(seconds)
+    }
+
+    updateTimer()
+    const interval = setInterval(updateTimer, 1000)
+
+    return () => clearInterval(interval)
+  }, [currentRound])
+
+  useEffect(() => {
+    return () => {
+      socketRef.current?.close()
+    }
+  }, [])
+
+  const isGameMaster =
+    roomData &&
+    currentUser &&
+    String(roomData.gameSession.gameMaster._id) === String(currentUser._id)
+
+  if (screen === 'room' && roomData && currentUser) {
+    const session = roomData.gameSession
+    const players = session.players || []
+
+    return (
+      <main className="game-room-page">
+        <div className="room-header">
+          <div className="room-brand">GuessMaster!</div>
+          <button className="room-leave-button" onClick={leaveRoom}>
+            LEAVE ROOM
+          </button>
+        </div>
+
+        <section className="room-main">
+          <div className="room-code-panel">
+            <span>ROOM CODE</span>
+            <h1>{session.roomCode}</h1>
+            <button onClick={copyRoomCode}>COPY CODE</button>
+          </div>
+
+          <div className="room-status">
+            <span className="connection-dot"></span>
+            {session.status === 'active' ? 'ROUND IN PROGRESS' : 'WAITING FOR PLAYERS'}
+          </div>
+
+          <section className="room-players-panel">
+            <h2>PLAYERS IN THIS ROOM</h2>
+
+            <div className="room-player game-master-player">
+              <div>
+                <strong>{session.gameMaster.username}</strong>
+                <small>GAME MASTER</small>
+              </div>
+              <span className="player-role">HOST</span>
+            </div>
+
+            {players.map((player) => (
+              <div className="room-player" key={player.user._id}>
+                <div>
+                  <strong>{player.user.username}</strong>
+                  <small>{player.connected ? 'CONNECTED' : 'DISCONNECTED'}</small>
+                </div>
+                <span className="player-score">{player.score} PTS</span>
+              </div>
+            ))}
+
+            <p className="room-player-count">
+              {roomData.connectedPlayers} connected player(s), excluding the Game Master
+            </p>
+          </section>
+
+          <section className="room-game-panel">
+            {currentRound?.status === 'waiting' && isGameMaster && (
+              <>
+                <h2>YOUR QUESTION IS READY</h2>
+                <p>Share the room with your players, then start the round.</p>
+                <button
+                  className="room-primary-button"
+                  onClick={startRound}
+                  disabled={loading}
+                >
+                  {loading ? 'PLEASE WAIT...' : 'START ROUND'}
+                </button>
+              </>
+            )}
+
+            {!currentRound && isGameMaster && session.status === 'waiting' && (
+              <>
+                <h2>CREATE A QUESTION</h2>
+                <p>Enter a question and its correct answer.</p>
+
+                <input
+                  value={question}
+                  onChange={(e) => setQuestion(e.target.value)}
+                  placeholder="Enter your question"
+                />
+
+                <input
+                  value={answer}
+                  onChange={(e) => setAnswer(e.target.value)}
+                  placeholder="Enter the correct answer"
+                />
+
+                <label className="duration-label">
+                  ROUND DURATION (SECONDS)
+                </label>
+
+                <input
+                  type="number"
+                  min="1"
+                  max="3600"
+                  value={duration}
+                  onChange={(e) => setDuration(e.target.value)}
+                />
+
+                <button
+                  className="room-primary-button"
+                  onClick={createRound}
+                  disabled={loading || !question.trim() || !answer.trim()}
+                >
+                  {loading ? 'PLEASE WAIT...' : 'CREATE QUESTION'}
+                </button>
+              </>
+            )}
+
+            {!isGameMaster && !currentRound && (
+              <>
+                <h2>WAITING FOR THE GAME MASTER</h2>
+                <p>The Game Master will create and start the next question.</p>
+              </>
+            )}
+
+            {currentRound?.type === 'ROUND_STARTED' && (
+              <>
+                <div className="round-timer">{remainingTime}s</div>
+                <h2>{currentRound.question}</h2>
+
+                {!isGameMaster && (
+                  <>
+                    <p>Attempts remaining: {attemptsRemaining}</p>
+                    <input
+                      value={guess}
+                      onChange={(e) => setGuess(e.target.value)}
+                      placeholder="Enter your answer"
+                      disabled={attemptsRemaining === 0 || remainingTime === 0}
+                    />
+                    <button
+                      className="room-primary-button"
+                      onClick={submitGuess}
+                      disabled={loading || !guess.trim() || attemptsRemaining === 0}
+                    >
+                      SUBMIT GUESS
+                    </button>
+                  </>
+                )}
+
+                {isGameMaster && (
+                  <p>Players are now submitting their guesses.</p>
+                )}
+              </>
+            )}
+
+            {currentRound && currentRound.status === 'waiting' && !isGameMaster && (
+              <p>Get ready! The Game Master is preparing the round.</p>
+            )}
+          </section>
+
+          {/* Room chat */}
+          <section className="room-chat-panel">
+            <div className="room-chat-heading">
+              <div>
+                <h2>ROOM CHAT</h2>
+                <p>Chat with everyone in this room.</p>
+              </div>
+            </div>
+
+            <div className="chat-messages" aria-live="polite">
+              {chatMessages.length === 0 ? (
+                <p className="chat-empty">
+                  No messages yet. Start the conversation!
+                </p>
+              ) : (
+                chatMessages.map((chat) => {
+                  const isOwnMessage =
+                    String(chat.userId) === String(currentUser._id)
+
+                  const sender =
+                    String(session.gameMaster._id) === String(chat.userId)
+                      ? session.gameMaster.username
+                      : players.find(
+                          (player) =>
+                            String(player.user._id) === String(chat.userId)
+                        )?.user.username || 'Unknown player'
+
+                  return (
+                    <div
+                      key={chat.id}
+                      className={`chat-message ${
+                        isOwnMessage ? 'own-message' : ''
+                      }`}
+                    >
+                      <div className="chat-message-header">
+                        <strong>{isOwnMessage ? 'You' : sender}</strong>
+                      </div>
+                      <p className="chat-message-text">{chat.message}</p>
+                    </div>
+                  )
+                })
+              )}
+
+              <div ref={chatEndRef} />
+            </div>
+
+            <form className="chat-form" onSubmit={sendChatMessage}>
+              <input
+                className="chat-input"
+                type="text"
+                value={chatInput}
+                onChange={(e) => setChatInput(e.target.value)}
+                placeholder="Type a message..."
+                maxLength={500}
+                aria-label="Chat message"
+              />
+
+              <button
+                className="chat-send-button"
+                type="submit"
+                disabled={!chatInput.trim()}
+              >
+                SEND
+              </button>
+            </form>
+          </section>
+
+          {message && <div className="room-message success">{message}</div>}
+          {error && <div className="room-message error">{error}</div>}
+        </section>
+      </main>
+    )
+  }
+
+  return (
+    <main className="guessme-page">
+      <div className="ambient-light">
+        <span className="light-cloud cloud-one"></span>
+        <span className="light-cloud cloud-two"></span>
+        <span className="light-cloud cloud-three"></span>
+      </div>
+
+      <div className="particles">
+        {Array.from({ length: 130 }, (_, i) => (
+          <span
+            key={i}
+            className="particle"
+            style={{
+              left: `${(i * 47 + 13) % 100}%`,
+              top: `${(i * 61 + 9) % 100}%`,
+              animationDelay: `${-(i % 15)}s`,
+              animationDuration: `${7 + (i % 12)}s`,
+              '--particle-size': `${2 + (i % 6)}px`,
+              '--particle-color': `hsl(${(i * 47) % 360}, 100%, 72%)`,
+              '--drift-x': `${(i % 2 === 0 ? 1 : -1) * (15 + (i % 45))}px`,
+              '--drift-y': `${-20 - (i % 60)}px`,
+            }}
+          />
+        ))}
+      </div>
+
+      <div className="top-links">
+        <span className="top-link discord">● COMMUNITY</span>
+        <span className="top-link">GUESSMASTER</span>
+      </div>
+
+      <section className="home-center">
+        <header className="game-logo">
+          <h1>
+            <span>Guess</span>
+            <span>Master!</span>
+          </h1>
+          <div className="tagline">
+            <span>Ask</span>
+            <span>Questions</span>
+            <span>Win!</span>
+          </div>
+        </header>
+
+        <section className="play-panel">
+          <p className="panel-intro">
+            Create a game and challenge your friends
+            to guess the correct answers!
+          </p>
+
+          <button
+            className="create-button"
+            onClick={createGame}
+            disabled={loading}
+          >
+            {loading ? 'PLEASE WAIT...' : 'CREATE GAME'}
+          </button>
+
+          <div className="join-row">
+            <input
+              type="text"
+              placeholder="C O D E . . ."
+              maxLength={6}
+              value={roomCode}
+              onChange={(e) => setRoomCode(e.target.value.toUpperCase())}
+            />
+
+            <button
+              className="join-button"
+              onClick={joinGame}
+              disabled={loading}
+            >
+              JOIN GAME
+            </button>
+          </div>
+
+          <div className="panel-divider"></div>
+
+          <p className="public-description">
+            Gather your friends and see who
+            can guess the answer first!
+          </p>
+
+          <div className="public-row">
+            <span className="public-label">3 ATTEMPTS</span>
+            <span className="public-play">10 POINTS</span>
+          </div>
+
+          <p className="public-caption">
+            One question. One winner. Endless fun!
+          </p>
+        </section>
+
+        {message && <div className="home-message success">{message}</div>}
+        {error && <div className="home-message error">{error}</div>}
+      </section>
+
+      <section className="discover-section">
+        <p className="discover-heading">GET READY TO TEST YOUR KNOWLEDGE!</p>
+
+        <div className="discover-cards">
+          <article className="discover-card card-purple">
+            <h2>How to play?</h2>
+            <p>Join a room, listen to the question and be the first player to guess the correct answer.</p>
+            <span className="card-decoration">?</span>
+          </article>
+
+          <article className="discover-card card-yellow">
+            <h2>Challenge your friends</h2>
+            <p>Invite players into your room and compete to become the champion.</p>
+            <span className="card-decoration">✦</span>
+          </article>
+
+          <article className="discover-card card-pink">
+            <h2>Become the winner!</h2>
+            <p>Get 10 points when you guess correctly and climb the leaderboard.</p>
+            <span className="card-decoration">🏆</span>
+          </article>
+        </div>
+      </section>
+
+      <footer className="home-footer">
+        GUESSMASTER! · THINK · GUESS · WIN
+      </footer>
+    </main>
+  )
+}
+
+export default App

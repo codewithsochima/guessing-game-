@@ -208,7 +208,7 @@ const startRound = async (req, res) => {
 
         if (currentSession) {
           currentSession.status = "waiting";
-          await assignNextGameMaster(currentSession);
+          await currentSession.save();
         }
       } catch (error) {
         console.error("Round timer error:", error.message);
@@ -340,7 +340,7 @@ const submitGuess = async (req, res) => {
           score: player.score,
         })),
       });
-      
+
       broadcastToRoom(roomCode, {
         type: "ROUND_WON",
         winner: userId,

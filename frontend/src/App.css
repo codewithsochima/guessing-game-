@@ -1,0 +1,932 @@
+
+/* MAIN PAGE */
+
+.guessme-page {
+  min-height: 100vh;
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+
+  background:
+    radial-gradient(ellipse at 15% 20%, #34104a 0%, transparent 38%),
+    radial-gradient(ellipse at 85% 30%, #102b46 0%, transparent 35%),
+    radial-gradient(ellipse at 50% 85%, #32133e 0%, transparent 40%),
+    #100b1c;
+
+  color: #f8f2ff;
+  padding: 12px 20px 0;
+  font-family: 'Trebuchet MS', Arial, sans-serif;
+}
+
+/* ANIMATED BACKGROUND LIGHTING */
+
+.ambient-light {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  z-index: 0;
+  pointer-events: none;
+}
+
+.light-cloud {
+  position: absolute;
+  width: 450px;
+  height: 450px;
+  border-radius: 50%;
+  filter: blur(100px);
+  opacity: 0.16;
+  animation: cloudMove 18s ease-in-out infinite alternate;
+}
+
+.cloud-one {
+  background: #a52cff;
+  top: 5%;
+  left: -12%;
+}
+
+.cloud-two {
+  background: #147ce8;
+  top: 30%;
+  right: -15%;
+  animation-delay: -6s;
+}
+
+.cloud-three {
+  background: #ec32b7;
+  bottom: -25%;
+  left: 35%;
+  animation-delay: -11s;
+}
+
+@keyframes cloudMove {
+  0% {
+    transform: translate(0, 0) scale(0.8);
+  }
+
+  50% {
+    transform: translate(100px, -60px) scale(1.2);
+  }
+
+  100% {
+    transform: translate(-60px, 70px) scale(1);
+  }
+}
+
+/* PARTICLES */
+
+.particles {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+.particle {
+  position: absolute;
+  width: var(--particle-size);
+  height: var(--particle-size);
+  border-radius: 50%;
+
+  background: var(--particle-color);
+
+  box-shadow:
+    0 0 7px 2px var(--particle-color),
+    0 0 18px 3px var(--particle-color);
+
+  opacity: 0.65;
+
+  animation:
+    floatParticle linear infinite,
+    twinkle 3s ease-in-out infinite alternate;
+}
+
+@keyframes floatParticle {
+  0% {
+    transform: translate3d(0, 0, 0);
+  }
+
+  50% {
+    transform: translate3d(
+      var(--drift-x),
+      var(--drift-y),
+      0
+    );
+  }
+
+  100% {
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+@keyframes twinkle {
+  from {
+    opacity: 0.2;
+    scale: 0.7;
+  }
+
+  to {
+    opacity: 0.9;
+    scale: 1.3;
+  }
+}
+
+/* TOP NAVIGATION */
+
+.top-links {
+  position: relative;
+  z-index: 2;
+
+  display: flex;
+  gap: 8px;
+}
+
+.top-link {
+  border: 2px solid #eee4ff;
+  border-radius: 20px;
+  padding: 4px 12px;
+
+  font-size: 12px;
+  font-weight: 800;
+}
+
+.discord {
+  background: #6650db;
+}
+
+/* MAIN CONTENT */
+
+.home-center {
+  position: relative;
+  z-index: 2;
+
+  min-height: 625px;
+
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+
+  padding-top: 55px;
+}
+
+/* LOGO */
+
+.game-logo {
+  text-align: center;
+}
+
+.game-logo h1 {
+  margin: 0;
+
+  font-family: 'Trebuchet MS', sans-serif;
+  font-size: clamp(55px, 8vw, 94px);
+  font-weight: 900;
+  letter-spacing: -5px;
+  line-height: 1.1;
+
+  background: linear-gradient(
+    90deg,
+    #f15adf,
+    #8c82ff,
+    #54e7df,
+    #70e985,
+    #fff16d
+  );
+
+  background-clip: text;
+  -webkit-background-clip: text;
+  color: transparent;
+
+  animation: logoGlow 4s ease-in-out infinite alternate;
+}
+
+@keyframes logoGlow {
+  from {
+    filter: drop-shadow(0 0 4px #dc54ed33);
+  }
+
+  to {
+    filter: drop-shadow(0 0 17px #dc54ed77);
+  }
+}
+
+/* TAGLINE */
+
+.tagline {
+  display: flex;
+  justify-content: center;
+  gap: 10px;
+  margin: 8px 0 28px;
+}
+
+.tagline span {
+  border: 2px dashed #f5c8f5;
+  border-radius: 20px;
+  padding: 5px 15px;
+
+  font-size: 15px;
+  font-weight: 800;
+}
+
+.tagline span:nth-child(2) {
+  border-color: #83e5e9;
+}
+
+.tagline span:nth-child(3) {
+  border-color: #f5e98c;
+}
+
+/* GAME PANEL */
+
+.play-panel {
+  width: 100%;
+  max-width: 390px;
+
+  padding: 22px;
+  border-radius: 22px;
+
+  background: #292437;
+  box-shadow: 0 15px 50px #00000035;
+
+  text-align: center;
+}
+
+.panel-intro {
+  max-width: 290px;
+  margin: 0 auto 12px;
+
+  font-size: 15px;
+  line-height: 1.35;
+  font-weight: 700;
+}
+
+/* BUTTONS */
+
+.create-button,
+.join-button,
+.public-play {
+  color: #f9f5ff;
+  background: transparent;
+
+  border: 2px solid #eee4ff;
+  border-radius: 8px;
+
+  font-weight: 900;
+
+  transition:
+    background 0.2s,
+    transform 0.2s;
+}
+
+.create-button {
+  width: 100%;
+  min-height: 43px;
+  font-size: 17px;
+}
+
+.create-button:hover,
+.join-button:hover {
+  background: #51446c;
+  transform: translateY(-2px);
+}
+
+.create-button:disabled,
+.join-button:disabled {
+  opacity: 0.6;
+  cursor: wait;
+}
+
+/* JOIN GAME */
+
+.join-row {
+  display: flex;
+  gap: 7px;
+  margin-top: 7px;
+}
+
+.join-row input {
+  min-width: 0;
+  flex: 1;
+
+  height: 39px;
+  padding: 0 10px;
+
+  border: 1px solid #aaa2b9;
+  border-radius: 7px;
+
+  background: #45404e;
+  color: white;
+
+  font-size: 14px;
+  letter-spacing: 3px;
+  outline: none;
+}
+
+.join-row input:focus {
+  border-color: #a9a0ff;
+}
+
+.join-row input::placeholder {
+  color: #aaa2b9;
+}
+
+.join-button {
+  padding: 0 12px;
+  font-size: 13px;
+}
+
+/* PANEL DIVIDER */
+
+.panel-divider {
+  height: 1px;
+  background: #555060;
+  margin: 22px 0 17px;
+}
+
+.public-description {
+  max-width: 300px;
+  margin: auto;
+
+  font-size: 15px;
+  line-height: 1.4;
+  font-weight: 700;
+}
+
+/* GAME DETAILS */
+
+.public-row {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  gap: 8px;
+
+  margin-top: 12px;
+}
+
+.public-label,
+.public-play {
+  padding: 7px 13px;
+  font-size: 12px;
+}
+
+.public-label {
+  color: #d9d1e7;
+  background: #393346;
+  border-radius: 7px;
+}
+
+.public-play {
+  background: #f6f0ff;
+  color: #282136;
+}
+
+.public-caption {
+  margin-top: 9px;
+  color: #aaa2b9;
+  font-size: 12px;
+}
+
+/* SUCCESS AND ERROR MESSAGES */
+
+.home-message {
+  max-width: 390px;
+  width: 100%;
+
+  padding: 12px;
+  margin-top: 13px;
+
+  border-radius: 9px;
+  text-align: center;
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+
+.success {
+  background: #214d3d;
+  color: #b5ffdc;
+}
+
+.error {
+  background: #542d3a;
+  color: #ffd1d1;
+}
+
+/* INFORMATION CARDS */
+
+.discover-section {
+  max-width: 1000px;
+
+  position: relative;
+  z-index: 2;
+
+  margin: 20px auto 0;
+  padding: 10px 0 35px;
+}
+
+.discover-heading {
+  margin-bottom: 20px;
+
+  text-align: center;
+  color: #b5aabd;
+
+  font-size: 15px;
+  font-weight: 800;
+  letter-spacing: 1px;
+}
+
+.discover-cards {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 16px;
+}
+
+.discover-card {
+  min-height: 155px;
+
+  position: relative;
+  overflow: hidden;
+
+  padding: 19px;
+  border-radius: 17px;
+
+  color: #fff;
+
+  transition: transform 0.25s;
+}
+
+.discover-card:hover {
+  transform: translateY(-6px);
+}
+
+.discover-card h2 {
+  margin: 0 0 10px;
+  font-size: 19px;
+}
+
+.discover-card p {
+  max-width: 220px;
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+.card-purple {
+  background: #302748;
+}
+
+.card-yellow {
+  background: #393443;
+}
+
+.card-pink {
+  background: #3d2a40;
+}
+
+.card-decoration {
+  position: absolute;
+  right: 15px;
+  bottom: 5px;
+
+  color: #ffffff20;
+  font-size: 70px;
+  font-weight: 900;
+}
+
+/* FOOTER */
+
+.home-footer {
+  position: relative;
+  z-index: 2;
+
+  padding: 18px;
+  border-top: 1px solid #30283d;
+
+  text-align: center;
+  color: #8e849c;
+
+  font-size: 11px;
+  letter-spacing: 2px;
+}
+
+/* MOBILE RESPONSIVENESS */
+
+@media (max-width: 650px) {
+  .guessme-page {
+    padding: 12px 12px 0;
+  }
+
+  .home-center {
+    padding-top: 65px;
+  }
+
+  .game-logo h1 {
+    font-size: 57px;
+    letter-spacing: -3px;
+  }
+
+  .tagline {
+    gap: 5px;
+  }
+
+  .tagline span {
+    padding: 5px 9px;
+    font-size: 12px;
+  }
+
+  .play-panel {
+    max-width: 390px;
+    padding: 19px;
+  }
+
+  .discover-section {
+    margin-top: 35px;
+  }
+
+  .discover-cards {
+    grid-template-columns: 1fr;
+  }
+
+  .discover-card {
+    min-height: 130px;
+  }
+}
+
+/* RESPECT REDUCED-MOTION SETTINGS */
+
+@media (prefers-reduced-motion: reduce) {
+  .particle,
+  .light-cloud,
+  .game-logo h1 {
+    animation: none;
+  }
+
+  .discover-card,
+  .create-button,
+  .join-button {
+    transition: none;
+  }
+}
+
+
+/* GAME ROOM */
+
+.game-room-page {
+  min-height: 100vh;
+  padding: 25px;
+  color: white;
+  background:
+    radial-gradient(ellipse at 15% 20%, rgba(112, 40, 180, 0.25), transparent 40%),
+    radial-gradient(ellipse at 85% 80%, rgba(0, 180, 200, 0.15), transparent 40%),
+    #100b1c;
+}
+
+.room-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  max-width: 1100px;
+  margin: 0 auto 35px;
+}
+
+.room-brand {
+  font-size: 25px;
+  font-weight: 900;
+  color: #e8b7ff;
+}
+
+.room-leave-button,
+.room-code-panel button {
+  padding: 10px 18px;
+  border: 1px solid rgba(255,255,255,0.25);
+  border-radius: 10px;
+  background: rgba(255,255,255,0.08);
+  color: white;
+  font-weight: bold;
+}
+
+.room-main {
+  max-width: 850px;
+  margin: auto;
+}
+
+.room-code-panel,
+.room-players-panel,
+.room-game-panel {
+  padding: 25px;
+  margin-bottom: 20px;
+  border: 1px solid rgba(255,255,255,0.12);
+  border-radius: 18px;
+  background: rgba(255,255,255,0.06);
+  backdrop-filter: blur(15px);
+}
+
+.room-code-panel {
+  text-align: center;
+}
+
+.room-code-panel > span {
+  color: #c5b7d8;
+  font-size: 12px;
+  letter-spacing: 3px;
+}
+
+.room-code-panel h1 {
+  margin: 10px 0;
+  font-size: 42px;
+  letter-spacing: 8px;
+  color: #e8b7ff;
+}
+
+.room-status {
+  margin: 20px 0;
+  text-align: center;
+  color: #c8f7d4;
+  font-size: 13px;
+  letter-spacing: 2px;
+}
+
+.connection-dot {
+  display: inline-block;
+  width: 9px;
+  height: 9px;
+  margin-right: 8px;
+  border-radius: 50%;
+  background: #45e58b;
+  box-shadow: 0 0 12px #45e58b;
+}
+
+.room-players-panel h2,
+.room-game-panel h2 {
+  margin-top: 0;
+  font-size: 18px;
+}
+
+.room-player {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 15px;
+  padding: 15px;
+  margin-top: 10px;
+  border-radius: 12px;
+  background: rgba(255,255,255,0.06);
+}
+
+.room-player strong,
+.room-player small {
+  display: block;
+}
+
+.room-player small {
+  margin-top: 5px;
+  color: #b8a9ca;
+  font-size: 10px;
+  letter-spacing: 1px;
+}
+
+.game-master-player {
+  border: 1px solid rgba(225, 172, 255, 0.4);
+}
+
+.player-role {
+  color: #e8b7ff;
+  font-size: 11px;
+  font-weight: bold;
+}
+
+.player-score {
+  color: #f6d879;
+  font-weight: bold;
+}
+
+.room-player-count {
+  margin-bottom: 0;
+  color: #b8a9ca;
+  font-size: 12px;
+}
+
+.room-game-panel {
+  text-align: center;
+}
+
+.room-game-panel p {
+  color: #c8bdd7;
+  line-height: 1.6;
+}
+
+.room-game-panel input {
+  display: block;
+  width: 100%;
+  padding: 14px;
+  margin: 12px 0;
+  border: 1px solid rgba(255,255,255,0.2);
+  border-radius: 10px;
+  outline: none;
+  background: rgba(0,0,0,0.25);
+  color: white;
+}
+
+.room-game-panel input:focus {
+  border-color: #c77dff;
+}
+
+.duration-label {
+  display: block;
+  margin-top: 15px;
+  text-align: left;
+  color: #c8bdd7;
+  font-size: 11px;
+  letter-spacing: 1px;
+}
+
+.room-primary-button {
+  width: 100%;
+  padding: 15px;
+  margin-top: 12px;
+  border: none;
+  border-radius: 10px;
+  background: linear-gradient(100deg, #a84cff, #e04db9);
+  color: white;
+  font-weight: 900;
+}
+
+.room-primary-button:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.round-timer {
+  margin-bottom: 20px;
+  font-size: 42px;
+  font-weight: 900;
+  color: #f6d879;
+}
+
+.room-message {
+  padding: 14px;
+  margin: 15px 0;
+  border-radius: 10px;
+  text-align: center;
+}
+
+.room-message.success {
+  background: rgba(50, 200, 120, 0.15);
+  color: #8ff0b2;
+}
+
+.room-message.error {
+  background: rgba(255, 60, 80, 0.15);
+  color: #ff9da8;
+}
+
+@media (max-width: 600px) {
+  .game-room-page {
+    padding: 15px;
+  }
+
+  .room-code-panel h1 {
+    font-size: 32px;
+  }
+
+  .room-header {
+    margin-bottom: 20px;
+  }
+}
+
+.room-chat-panel {
+  width: 100%;
+  margin-top: 25px;
+  padding: 25px;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  border-radius: 18px;
+  background: rgba(15, 15, 35, 0.75);
+  box-shadow: 0 10px 35px rgba(0, 0, 0, 0.2);
+}
+
+.room-chat-heading {
+  margin-bottom: 20px;
+}
+
+.room-chat-heading h2 {
+  margin: 0 0 7px;
+  color: #ffffff;
+  font-size: 20px;
+  letter-spacing: 1px;
+}
+
+.room-chat-heading p {
+  margin: 0;
+  color: #aaa9c5;
+  font-size: 13px;
+}
+
+.chat-messages {
+  height: 280px;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 15px;
+  border-radius: 12px;
+  background: rgba(5, 5, 20, 0.65);
+  scroll-behavior: smooth;
+}
+
+.chat-empty {
+  margin: auto;
+  color: #85849f;
+  font-size: 14px;
+  text-align: center;
+}
+
+.chat-message {
+  align-self: flex-start;
+  max-width: 80%;
+  padding: 11px 15px;
+  border-radius: 12px 12px 12px 3px;
+  background: rgba(134, 61, 104, 0.3);
+  overflow-wrap: anywhere;
+}
+
+.chat-message.own-message {
+  align-self: flex-end;
+  border-radius: 12px 12px 3px 12px;
+  background: rgba(183, 5, 105, 0.3);
+}
+
+.chat-message-header {
+  margin-bottom: 5px;
+  color: #f1a4d2;
+  font-size: 12px;
+}
+
+.chat-message-text {
+  margin: 0;
+  color: #ffffff;
+  font-size: 14px;
+  line-height: 1.5;
+}
+
+.chat-form {
+  display: flex;
+  gap: 10px;
+  margin-top: 15px;
+}
+
+.chat-input {
+  flex: 1;
+  min-width: 0;
+  padding: 13px 15px;
+  border: 1px solid rgba(255, 255, 255, 0.15);
+  border-radius: 10px;
+  outline: none;
+  background: rgba(255, 255, 255, 0.06);
+  color: #ffffff;
+  font-size: 14px;
+}
+
+.chat-input:focus {
+  border-color: #b70569;
+}
+
+.chat-input::placeholder {
+  color: #85849f;
+}
+
+.chat-send-button {
+  padding: 0 22px;
+  border: none;
+  border-radius: 10px;
+  background: #b70569;
+  color: #ffffff;
+  font-weight: bold;
+  cursor: pointer;
+  transition: 0.2s ease;
+}
+
+.chat-send-button:hover:not(:disabled) {
+  background: #d20b80;
+  transform: translateY(-1px);
+}
+
+.chat-send-button:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+@media (max-width: 600px) {
+  .room-chat-panel {
+    padding: 15px;
+  }
+
+  .chat-messages {
+    height: 250px;
+  }
+
+  .chat-message {
+    max-width: 90%;
+  }
+
+  .chat-send-button {
+    padding: 0 15px;
+  }
+}
