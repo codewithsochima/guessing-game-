@@ -290,10 +290,15 @@
   transform: translateY(-2px);
 }
 
+.create-button,
+.join-button {
+  cursor: pointer;
+}
+
 .create-button:disabled,
 .join-button:disabled {
   opacity: 0.6;
-  cursor: wait;
+  cursor: pointer;
 }
 
 /* JOIN GAME */

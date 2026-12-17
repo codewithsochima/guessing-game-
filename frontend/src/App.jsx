@@ -7,6 +7,8 @@ const WS_URL = 'ws://localhost:5000'
 
 function App() {
   const [roomCode, setRoomCode] = useState('')
+  const [username, setUsername] = useState('')
+  const [usernameAction, setUsernameAction] = useState(null)
   const [loading, setLoading] = useState(false)
   const [message, setMessage] = useState('')
   const [error, setError] = useState('')
@@ -30,11 +32,6 @@ function App() {
   const socketRef = useRef(null)
   const chatEndRef = useRef(null)
 
-  const getUsername = () => {
-    const name = window.prompt('Enter your username:')
-    return name?.trim() || ''
-  }
-
   const fetchRoom = async (code) => {
     const response = await fetch(`${API}/${code}`)
     const data = await response.json()
@@ -49,10 +46,10 @@ function App() {
 
   const connectToRoom = (user, code) => {
     setCurrentUser(user)
+    setUsernameAction(null)
     setChatMessages([])
     setChatInput('')
 
-    // Save the player's identity for reconnection after refresh.
     localStorage.setItem(
       'guessmasterSession',
       JSON.stringify({
@@ -62,7 +59,6 @@ function App() {
       })
     )
 
-    // Close any previous socket before opening another.
     if (socketRef.current) {
       socketRef.current.close()
     }
@@ -219,6 +215,7 @@ function App() {
         setCurrentRound(null)
         setIsRoundPaused(false)
         setChatMessages([])
+        setUsernameAction(null)
       }
     }
 
@@ -255,8 +252,12 @@ function App() {
   }
 
   const createGame = async () => {
-    const username = getUsername()
-    if (!username) return
+    const cleanedUsername = username.trim()
+
+    if (!cleanedUsername) {
+      setError('Enter your username first.')
+      return
+    }
 
     setLoading(true)
     setError('')
@@ -266,7 +267,7 @@ function App() {
       const response = await fetch(`${API}/create`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ username }),
+        body: JSON.stringify({ username: cleanedUsername }),
       })
 
       const data = await response.json()
@@ -284,9 +285,14 @@ function App() {
   }
 
   const joinGame = async () => {
-    const username = getUsername()
+    const cleanedUsername = username.trim()
 
-    if (!username || !roomCode.trim()) {
+    if (!cleanedUsername) {
+      setError('Enter your username first.')
+      return
+    }
+
+    if (!roomCode.trim()) {
       setError('Enter a room code first.')
       return
     }
@@ -300,7 +306,7 @@ function App() {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          username,
+          username: cleanedUsername,
           roomCode: roomCode.trim().toUpperCase(),
         }),
       })
@@ -429,7 +435,6 @@ function App() {
   }
 
   const leaveRoom = () => {
-    // A deliberate leave should remove saved reconnection details.
     localStorage.removeItem('guessmasterSession')
 
     socketRef.current?.close()
@@ -442,6 +447,7 @@ function App() {
     setIsRoundPaused(false)
     setChatMessages([])
     setChatInput('')
+    setUsernameAction(null)
     setMessage('')
     setError('')
   }
@@ -482,6 +488,7 @@ function App() {
         if (cancelled) return
 
         setRoomCode(saved.roomCode)
+        setUsername(saved.username || data.user.username || '')
         connectToRoom(data.user, saved.roomCode)
       } catch (err) {
         if (!cancelled) {
@@ -849,31 +856,83 @@ function App() {
             to guess the correct answers!
           </p>
 
-          <button
-            className="create-button"
-            onClick={createGame}
-            disabled={loading}
-          >
-            {loading ? 'PLEASE WAIT...' : 'CREATE GAME'}
-          </button>
+          {!usernameAction ? (
+            <>
+              <button
+                className="create-button"
+                onClick={() => {
+                  setUsernameAction('create')
+                  setError('')
+                  setMessage('')
+                }}
+              >
+                CREATE GAME
+              </button>
 
-          <div className="join-row">
-            <input
-              type="text"
-              placeholder="C O D E . . ."
-              maxLength={6}
-              value={roomCode}
-              onChange={(e) => setRoomCode(e.target.value.toUpperCase())}
-            />
+              <div className="join-row">
+                <input
+                  type="text"
+                  placeholder="C O D E . . ."
+                  maxLength={6}
+                  value={roomCode}
+                  onChange={(e) => setRoomCode(e.target.value.toUpperCase())}
+                />
 
-            <button
-              className="join-button"
-              onClick={joinGame}
-              disabled={loading}
-            >
-              JOIN GAME
-            </button>
-          </div>
+                <button
+                  className="join-button"
+                  onClick={() => {
+                    setUsernameAction('join')
+                    setError('')
+                    setMessage('')
+                  }}
+                >
+                  JOIN GAME
+                </button>
+              </div>
+            </>
+          ) : (
+            <>
+              <div className="join-row">
+                <input
+                  type="text"
+                  placeholder="ENTER YOUR USERNAME"
+                  maxLength={20}
+                  value={username}
+                  onChange={(e) => setUsername(e.target.value)}
+                  aria-label="Your username"
+                  autoFocus
+                />
+              </div>
+
+              <button
+                className="create-button"
+                onClick={usernameAction === 'create' ? createGame : joinGame}
+                disabled={
+                  loading ||
+                  !username.trim() ||
+                  (usernameAction === 'join' && !roomCode.trim())
+                }
+              >
+                {loading
+                  ? 'PLEASE WAIT...'
+                  : usernameAction === 'create'
+                    ? 'CONTINUE TO CREATE GAME'
+                    : 'CONTINUE TO JOIN GAME'}
+              </button>
+
+              <button
+                type="button"
+                className="join-button"
+                onClick={() => {
+                  setUsernameAction(null)
+                  setError('')
+                }}
+                disabled={loading}
+              >
+                BACK
+              </button>
+            </>
+          )}
 
           <div className="panel-divider"></div>
 
