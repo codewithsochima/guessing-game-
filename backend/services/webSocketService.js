@@ -127,10 +127,18 @@ const handlePlayerDeparture = async (roomCode, userId) => {
 
     await session.save();
 
+    // Existing event retained for current frontend functionality.
     broadcastToRoom(roomCode, {
       type: "PLAYER_DISCONNECTED",
       userId,
       message: "A player has disconnected."
+    });
+
+    // New event for the player-left sound.
+    broadcastToRoom(roomCode, {
+      type: "PLAYER_LEFT",
+      userId,
+      message: "A player has left the room."
     });
 
     if (isGameMaster) {
@@ -272,11 +280,19 @@ const initializeWebSocket = (server) => {
             player.connected = true;
             await session.save();
 
-            broadcastToRoom(ws.roomCode, {
-              type: "PLAYER_RECONNECTED",
-              userId: ws.userId,
-              message: "A player has reconnected."
-            });
+            if (message.isNewPlayer === true) {
+              broadcastToRoom(ws.roomCode, {
+                type: "PLAYER_JOINED",
+                userId: ws.userId,
+                message: "A new player has joined the room."
+              });
+            } else {
+              broadcastToRoom(ws.roomCode, {
+                type: "PLAYER_RECONNECTED",
+                userId: ws.userId,
+                message: "A player has reconnected."
+              });
+            }
           }
 
           ws.send(JSON.stringify({

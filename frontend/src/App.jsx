@@ -1,8 +1,14 @@
+
 import { useState, useEffect, useRef } from "react";
 import "./App.css";
 
-const API = "https://guessmaster-backend-t1ri.onrender.com/api/game-sessions";
-const WS_URL = "wss://guessmaster-backend-t1ri.onrender.com";
+const API = import.meta.env.DEV
+  ? "http://localhost:5000/api/game-sessions"
+  : "https://guessmaster-backend-t1ri.onrender.com/api/game-sessions";
+
+const WS_URL = import.meta.env.DEV
+  ? "ws://localhost:5000"
+  : "wss://guessmaster-backend-t1ri.onrender.com";
 
 function App() {
   const [roomCode, setRoomCode] = useState("");
@@ -19,6 +25,7 @@ function App() {
   const [roomData, setRoomData] = useState(null);
   const [currentRound, setCurrentRound] = useState(null);
   const [isRoundPaused, setIsRoundPaused] = useState(false);
+  const [winnerAnnouncement, setWinnerAnnouncement] = useState(null);
 
   const [question, setQuestion] = useState("");
   const [answer, setAnswer] = useState("");
@@ -32,6 +39,80 @@ function App() {
 
   const socketRef = useRef(null);
   const chatEndRef = useRef(null);
+  const audioContextRef = useRef(null);
+
+  const getAudioContext = () => {
+    if (audioContextRef.current) return audioContextRef.current;
+
+    const AudioContextClass =
+      window.AudioContext || window.webkitAudioContext;
+
+    if (!AudioContextClass) return null;
+
+    audioContextRef.current = new AudioContextClass();
+    return audioContextRef.current;
+  };
+
+  const unlockAudio = () => {
+    const audioContext = getAudioContext();
+
+    if (audioContext?.state === "suspended") {
+      audioContext.resume().catch(() => {});
+    }
+  };
+
+  const playSound = (soundType) => {
+    try {
+      const audioContext = getAudioContext();
+
+      if (!audioContext) return;
+
+      if (audioContext.state === "suspended") {
+        audioContext.resume().catch(() => {});
+      }
+
+      const sounds = {
+        join: [
+          { frequency: 660, start: 0, duration: 0.12 },
+          { frequency: 880, start: 0.13, duration: 0.16 },
+        ],
+        leave: [
+          { frequency: 520, start: 0, duration: 0.14 },
+          { frequency: 360, start: 0.15, duration: 0.18 },
+        ],
+        winner: [
+          { frequency: 523, start: 0, duration: 0.18 },
+          { frequency: 659, start: 0.19, duration: 0.18 },
+          { frequency: 784, start: 0.38, duration: 0.2 },
+          { frequency: 1047, start: 0.59, duration: 0.4 },
+        ],
+      };
+
+      const notes = sounds[soundType];
+      if (!notes) return;
+
+      notes.forEach((note) => {
+        const oscillator = audioContext.createOscillator();
+        const gain = audioContext.createGain();
+        const noteStart = audioContext.currentTime + note.start;
+        const noteEnd = noteStart + note.duration;
+
+        oscillator.type = "sine";
+        oscillator.frequency.setValueAtTime(note.frequency, noteStart);
+
+        gain.gain.setValueAtTime(0.0001, noteStart);
+        gain.gain.exponentialRampToValueAtTime(0.16, noteStart + 0.02);
+        gain.gain.exponentialRampToValueAtTime(0.0001, noteEnd);
+
+        oscillator.connect(gain);
+        gain.connect(audioContext.destination);
+        oscillator.start(noteStart);
+        oscillator.stop(noteEnd + 0.02);
+      });
+    } catch (error) {
+      console.warn("Could not play room sound:", error.message);
+    }
+  };
 
   const fetchRoom = async (code) => {
     const response = await fetch(`${API}/${code}`);
@@ -55,6 +136,7 @@ function App() {
     setRoomData(null);
     setCurrentRound(null);
     setIsRoundPaused(false);
+    setWinnerAnnouncement(null);
     setChatMessages([]);
     setChatInput("");
     setUsernameAction(null);
@@ -67,6 +149,7 @@ function App() {
     setUsernameAction(null);
     setChatMessages([]);
     setChatInput("");
+    setWinnerAnnouncement(null);
 
     localStorage.setItem(
       "guessmasterSession",
@@ -90,6 +173,7 @@ function App() {
           type: "JOIN_ROOM",
           roomCode: code,
           userId: user._id,
+          isNewPlayer: initialRoomData?.reconnected === false,
         }),
       );
     };
@@ -129,7 +213,19 @@ function App() {
         ]);
       }
 
+      if (data.type === "PLAYER_JOINED") {
+        playSound("join");
+        setMessage(data.message || "A player has joined the room.");
+      }
+
+      if (data.type === "PLAYER_LEFT") {
+        playSound("leave");
+        setMessage(data.message || "A player has left the room.");
+      }
+
       if (
+        data.type === "PLAYER_JOINED" ||
+        data.type === "PLAYER_LEFT" ||
         data.type === "PLAYER_RECONNECTED" ||
         data.type === "PLAYER_DISCONNECTED" ||
         data.type === "SCORES_UPDATED" ||
@@ -177,6 +273,8 @@ function App() {
       }
 
       if (data.type === "ROUND_STARTED") {
+        setWinnerAnnouncement(null);
+
         setCurrentRound({
           ...data,
           status: "active",
@@ -210,14 +308,28 @@ function App() {
       }
 
       if (data.type === "ROUND_WON") {
-        setMessage("We have a winner! Answer: " + data.answer);
+        playSound("winner");
+
+        const isWinner = String(data.winner) === String(user._id);
+
+        setWinnerAnnouncement({
+          winnerUsername: data.winnerUsername || "A player",
+          answer: data.answer,
+          isWinner,
+          pointsAwarded: data.pointsAwarded || 10,
+        });
+
+        setMessage("");
+        setError("");
         setCurrentRound(null);
         setIsRoundPaused(false);
         setAttemptsRemaining(3);
+
         await fetchRoom(code);
       }
 
       if (data.type === "ROUND_EXPIRED") {
+        setWinnerAnnouncement(null);
         setMessage("Time is up! The answer was: " + data.answer);
         setCurrentRound(null);
         setIsRoundPaused(false);
@@ -233,6 +345,7 @@ function App() {
         setCurrentUser(null);
         setCurrentRound(null);
         setIsRoundPaused(false);
+        setWinnerAnnouncement(null);
         setChatMessages([]);
         setUsernameAction(null);
       }
@@ -273,6 +386,7 @@ function App() {
   };
 
   const createGame = async () => {
+    unlockAudio();
     const cleanedUsername = username.trim();
 
     if (!cleanedUsername) {
@@ -306,6 +420,7 @@ function App() {
   };
 
   const joinGame = async () => {
+    unlockAudio();
     const cleanedUsername = username.trim();
 
     if (!cleanedUsername) {
@@ -470,7 +585,6 @@ function App() {
       return;
     }
 
-    // Fallback if the WebSocket is unavailable.
     finishLeavingRoom();
 
     if (socket && socket.readyState !== WebSocket.CLOSED) {
@@ -478,7 +592,6 @@ function App() {
     }
   };
 
-  // Automatically reconnect the saved player after a page refresh.
   useEffect(() => {
     const savedSession = localStorage.getItem("guessmasterSession");
 
@@ -821,6 +934,87 @@ function App() {
           {message && <div className="room-message success">{message}</div>}
           {error && <div className="room-message error">{error}</div>}
         </section>
+
+        {winnerAnnouncement && (
+          <div className="winner-modal-overlay">
+            <section
+              className="winner-modal"
+              role="dialog"
+              aria-modal="true"
+              aria-labelledby="winner-modal-title"
+            >
+              <div className="winner-modal-glow"></div>
+
+              <div className="winner-modal-content">
+                <div className="winner-trophy">🏆</div>
+
+                {winnerAnnouncement.isWinner ? (
+                  <>
+                    <span className="winner-modal-label">
+                      ROUND COMPLETED
+                    </span>
+
+                    <h2 id="winner-modal-title">YOU WON!</h2>
+
+                    <h3 className="winner-modal-name">
+                      Congratulations, {winnerAnnouncement.winnerUsername}!
+                    </h3>
+
+                    <p className="winner-modal-description">
+                      You guessed the correct answer!
+                    </p>
+
+                    <div className="winner-modal-points">
+                      +{winnerAnnouncement.pointsAwarded} POINTS!
+                    </div>
+
+                    <div className="winner-modal-answer">
+                      <span>CORRECT ANSWER</span>
+                      <strong>{winnerAnnouncement.answer}</strong>
+                    </div>
+
+                    <p className="winner-modal-description">
+                      You are the next Game Master. Get ready for your next
+                      round!
+                    </p>
+                  </>
+                ) : (
+                  <>
+                    <span className="winner-modal-label">
+                      ROUND COMPLETED
+                    </span>
+
+                    <h2 id="winner-modal-title">WE HAVE A WINNER!</h2>
+
+                    <h3 className="winner-modal-name">
+                      {winnerAnnouncement.winnerUsername} won this round!
+                    </h3>
+
+                    <p className="winner-modal-description">
+                      Congratulations to the winner!
+                    </p>
+
+                    <div className="winner-modal-answer">
+                      <span>CORRECT ANSWER</span>
+                      <strong>{winnerAnnouncement.answer}</strong>
+                    </div>
+
+                    <p className="winner-modal-description">
+                      Better luck next round. Keep playing!
+                    </p>
+                  </>
+                )}
+
+                <button
+                  className="winner-continue-button"
+                  onClick={() => setWinnerAnnouncement(null)}
+                >
+                  CONTINUE
+                </button>
+              </div>
+            </section>
+          </div>
+        )}
       </main>
     );
   }

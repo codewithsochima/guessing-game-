@@ -1,5 +1,7 @@
+
 const GameSession = require("../models/GameSession");
 const Round = require("../models/Round");
+const User = require("../models/User");
 const { broadcastToRoom } = require("../services/webSocketService");
 
 const timers = new Map();
@@ -430,6 +432,7 @@ const submitGuess = async (req, res) => {
     }
 
     const isCorrect = normalizeAnswer(guess) === normalizeAnswer(round.answer);
+
     playerAttempts.guesses.push({
       value: guess.trim(),
       isCorrect,
@@ -466,6 +469,10 @@ const submitGuess = async (req, res) => {
 
     await round.save();
 
+    // Get the winner's username for the room-wide announcement.
+    const winnerUser = await User.findById(userId.trim()).select("username");
+    const winnerUsername = winnerUser?.username || "A player";
+
     const previousGameMaster = session.gameMaster;
     const nextGameMaster = await assignNextGameMaster(session, userId.trim());
 
@@ -489,9 +496,11 @@ const submitGuess = async (req, res) => {
         : previousGameMaster.toString(),
     });
 
+    // Send the winner's username and correct answer to everyone in the room.
     broadcastToRoom(session.roomCode, {
       type: "ROUND_WON",
       winner: userId.trim(),
+      winnerUsername,
       answer: round.answer,
       pointsAwarded: 10,
       nextGameMaster: session.gameMaster,
@@ -500,6 +509,7 @@ const submitGuess = async (req, res) => {
     return res.status(200).json({
       message: "You have won!",
       winner: userId.trim(),
+      winnerUsername,
       answer: round.answer,
       pointsAwarded: 10,
       nextGameMaster: session.gameMaster,
