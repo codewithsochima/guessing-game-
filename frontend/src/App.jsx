@@ -62,7 +62,7 @@ function App() {
     setError("");
   };
 
-  const connectToRoom = (user, code) => {
+  const connectToRoom = (user, code, initialRoomData) => {
     setCurrentUser(user);
     setUsernameAction(null);
     setChatMessages([]);
@@ -103,20 +103,14 @@ function App() {
       }
 
       if (data.type === "ROOM_JOINED") {
-        try {
-          const room = await fetchRoom(code);
-
-          if (room.gameSession.status === "paused") {
-            setIsRoundPaused(true);
-          } else {
-            setIsRoundPaused(false);
-          }
-
+        if (initialRoomData?.gameSession) {
+          setRoomData(initialRoomData);
+          setIsRoundPaused(initialRoomData.gameSession.status === "paused");
           setScreen("room");
           setMessage("Connected to game room!");
           setError("");
-        } catch (err) {
-          setError(err.message);
+        } else {
+          setError("Room information is missing. Please reconnect.");
         }
       }
 
@@ -303,7 +297,7 @@ function App() {
         throw new Error(data.message);
       }
 
-      connectToRoom(data.user, data.gameSession.roomCode);
+      connectToRoom(data.user, data.gameSession.roomCode, data);
     } catch (err) {
       setError(err.message || "Could not create room.");
     } finally {
@@ -344,7 +338,7 @@ function App() {
         throw new Error(data.message);
       }
 
-      connectToRoom(data.user, data.gameSession.roomCode);
+      connectToRoom(data.user, data.gameSession.roomCode, data);
     } catch (err) {
       setError(err.message || "Could not join room.");
     } finally {
@@ -521,7 +515,7 @@ function App() {
 
         setRoomCode(saved.roomCode);
         setUsername(saved.username || data.user.username || "");
-        connectToRoom(data.user, saved.roomCode);
+        connectToRoom(data.user, saved.roomCode, data);
       } catch (err) {
         if (!cancelled) {
           setError(err.message);

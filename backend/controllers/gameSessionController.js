@@ -1,8 +1,19 @@
+
 const User = require("../models/User");
 const GameSession = require("../models/GameSession");
 
 const generateRoomCode = () => {
   return Math.random().toString(36).substring(2, 8).toUpperCase();
+};
+
+const getConnectedPlayersCount = (gameSession) => {
+  return gameSession.players.filter(
+    (player) =>
+      player.connected &&
+      player.user &&
+      player.user._id.toString() !==
+        gameSession.gameMaster._id.toString()
+  ).length;
 };
 
 exports.createGameSession = async (req, res) => {
@@ -34,10 +45,14 @@ exports.createGameSession = async (req, res) => {
       status: "waiting",
     });
 
+    await gameSession.populate("gameMaster", "username");
+    await gameSession.populate("players.user", "username");
+
     return res.status(201).json({
       message: "Game session created successfully",
       user,
       gameSession,
+      connectedPlayers: 0,
     });
   } catch (error) {
     return res.status(500).json({
@@ -63,8 +78,8 @@ exports.joinGameSession = async (req, res) => {
     const gameSession = await GameSession.findOne({
       roomCode: roomCode.trim().toUpperCase(),
     })
-      .populate("players.user")
-      .populate("gameMaster");
+      .populate("players.user", "username")
+      .populate("gameMaster", "username");
 
     if (!gameSession) {
       return res.status(404).json({
@@ -72,7 +87,7 @@ exports.joinGameSession = async (req, res) => {
       });
     }
 
-    // RETURNING PLAYER: reconnect using the existing user ID.
+    // Returning player: reconnect using the existing user ID.
     if (userId) {
       const isGameMaster =
         gameSession.gameMaster._id.toString() === userId;
@@ -100,6 +115,9 @@ exports.joinGameSession = async (req, res) => {
         await gameSession.save();
       }
 
+      await gameSession.populate("gameMaster", "username");
+      await gameSession.populate("players.user", "username");
+
       const returningUser = isGameMaster
         ? gameSession.gameMaster
         : existingPlayer.user;
@@ -108,11 +126,12 @@ exports.joinGameSession = async (req, res) => {
         message: "Reconnected to game session successfully",
         user: returningUser,
         gameSession,
+        connectedPlayers: getConnectedPlayersCount(gameSession),
         reconnected: true,
       });
     }
 
-    // NEW PLAYER: only new players can join a waiting session.
+    // New players can only join a waiting session.
     if (
       typeof username !== "string" ||
       !username.trim()
@@ -157,10 +176,14 @@ exports.joinGameSession = async (req, res) => {
 
     await gameSession.save();
 
+    await gameSession.populate("gameMaster", "username");
+    await gameSession.populate("players.user", "username");
+
     return res.status(200).json({
       message: "Joined game session successfully",
       user,
       gameSession,
+      connectedPlayers: getConnectedPlayersCount(gameSession),
       reconnected: false,
     });
   } catch (error) {
@@ -187,11 +210,7 @@ exports.getGameSession = async (req, res) => {
       });
     }
 
-    const connectedPlayers = gameSession.players.filter(
-      (player) =>
-        player.connected &&
-        player.user._id.toString() !== gameSession.gameMaster._id.toString()
-    ).length;
+    const connectedPlayers = getConnectedPlayersCount(gameSession);
 
     return res.status(200).json({
       message: "Game session retrieved successfully",
