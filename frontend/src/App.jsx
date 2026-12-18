@@ -11,7 +11,9 @@ function App() {
   const [loading, setLoading] = useState(false);
   const [message, setMessage] = useState("");
   const [error, setError] = useState("");
-  const [screen, setScreen] = useState("home");
+  const [screen, setScreen] = useState(() =>
+    localStorage.getItem("guessmasterSession") ? "restoring" : "home"
+  );
 
   const [currentUser, setCurrentUser] = useState(null);
   const [roomData, setRoomData] = useState(null);
@@ -41,6 +43,23 @@ function App() {
 
     setRoomData(data);
     return data;
+  };
+
+  const finishLeavingRoom = () => {
+    localStorage.removeItem("guessmasterSession");
+
+    socketRef.current = null;
+
+    setScreen("home");
+    setCurrentUser(null);
+    setRoomData(null);
+    setCurrentRound(null);
+    setIsRoundPaused(false);
+    setChatMessages([]);
+    setChatInput("");
+    setUsernameAction(null);
+    setMessage("");
+    setError("");
   };
 
   const connectToRoom = (user, code) => {
@@ -77,6 +96,11 @@ function App() {
 
     socket.onmessage = async (event) => {
       const data = JSON.parse(event.data);
+
+      if (data.type === "LEAVE_ROOM_CONFIRMED") {
+        finishLeavingRoom();
+        return;
+      }
 
       if (data.type === "ROOM_JOINED") {
         try {
@@ -438,21 +462,26 @@ function App() {
   };
 
   const leaveRoom = () => {
-    localStorage.removeItem("guessmasterSession");
+    const socket = socketRef.current;
 
-    socketRef.current?.close();
-    socketRef.current = null;
+    if (socket && socket.readyState === WebSocket.OPEN) {
+      setMessage("Leaving room...");
 
-    setScreen("home");
-    setCurrentUser(null);
-    setRoomData(null);
-    setCurrentRound(null);
-    setIsRoundPaused(false);
-    setChatMessages([]);
-    setChatInput("");
-    setUsernameAction(null);
-    setMessage("");
-    setError("");
+      socket.send(
+        JSON.stringify({
+          type: "LEAVE_ROOM",
+        })
+      );
+
+      return;
+    }
+
+    // Fallback if the WebSocket is unavailable.
+    finishLeavingRoom();
+
+    if (socket && socket.readyState !== WebSocket.CLOSED) {
+      socket.close();
+    }
   };
 
   // Automatically reconnect the saved player after a page refresh.
@@ -496,6 +525,7 @@ function App() {
       } catch (err) {
         if (!cancelled) {
           setError(err.message);
+          setScreen("home");
         }
       }
     };
@@ -796,6 +826,16 @@ function App() {
 
           {message && <div className="room-message success">{message}</div>}
           {error && <div className="room-message error">{error}</div>}
+        </section>
+      </main>
+    );
+  }
+
+  if (screen === "restoring") {
+    return (
+      <main className="guessme-page">
+        <section className="home-center">
+          <p>RESTORING YOUR GAME...</p>
         </section>
       </main>
     );
