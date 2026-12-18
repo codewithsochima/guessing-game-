@@ -1,9 +1,12 @@
-
 const GameSession = require("../models/GameSession");
 const Round = require("../models/Round");
 const { broadcastToRoom } = require("../services/webSocketService");
 
 const timers = new Map();
+
+const normalizeAnswer = (value) => {
+  return value.trim().replace(/\s+/g, " ").toLowerCase();
+};
 
 const clearRoundTimer = (roundId) => {
   const timer = timers.get(roundId.toString());
@@ -39,7 +42,7 @@ const finishRound = async (roundId, roomCode, sessionId) => {
       type: "ROUND_EXPIRED",
       answer: round.answer,
       winner: null,
-      message: "Time is up! The round has ended."
+      message: "Time is up! The round has ended.",
     });
   } catch (error) {
     console.error("Round timer error:", error.message);
@@ -63,7 +66,7 @@ const startRoundTimer = (round, session) => {
 const pauseActiveRound = async (session) => {
   const round = await Round.findOne({
     gameSession: session._id,
-    status: "active"
+    status: "active",
   });
 
   if (!round) {
@@ -73,12 +76,12 @@ const pauseActiveRound = async (session) => {
   }
 
   const elapsedSeconds = Math.floor(
-    (Date.now() - new Date(round.startedAt).getTime()) / 1000
+    (Date.now() - new Date(round.startedAt).getTime()) / 1000,
   );
 
   round.remainingTime = Math.max(
     0,
-    (round.remainingTime ?? round.duration) - elapsedSeconds
+    (round.remainingTime ?? round.duration) - elapsedSeconds,
   );
 
   clearRoundTimer(round._id);
@@ -94,14 +97,14 @@ const pauseActiveRound = async (session) => {
   broadcastToRoom(session.roomCode, {
     type: "GAME_PAUSED",
     remainingTime: round.remainingTime,
-    message: "The game is paused while a new Game Master is selected."
+    message: "The game is paused while a new Game Master is selected.",
   });
 };
 
 const resumeActiveRound = async (session) => {
   const round = await Round.findOne({
     gameSession: session._id,
-    status: "paused"
+    status: "paused",
   });
 
   if (!round) {
@@ -110,7 +113,7 @@ const resumeActiveRound = async (session) => {
 
     broadcastToRoom(session.roomCode, {
       type: "GAME_RESUMED",
-      message: "A new Game Master has taken over."
+      message: "A new Game Master has taken over.",
     });
 
     return;
@@ -133,18 +136,15 @@ const resumeActiveRound = async (session) => {
     duration: round.remainingTime,
     startedAt: round.startedAt,
     remainingTime: round.remainingTime,
-    message: "The game has resumed."
+    message: "The game has resumed.",
   });
 };
 
-const assignNextGameMaster = async (
-  session,
-  preferredPlayerId = null
-) => {
+const assignNextGameMaster = async (session, preferredPlayerId = null) => {
   const eligiblePlayers = session.players.filter(
     (player) =>
       player.connected &&
-      player.user.toString() !== session.gameMaster.toString()
+      player.user.toString() !== session.gameMaster.toString(),
   );
 
   if (eligiblePlayers.length === 0) return null;
@@ -153,30 +153,26 @@ const assignNextGameMaster = async (
 
   if (preferredPlayerId) {
     nextGameMaster = eligiblePlayers.find(
-      (player) =>
-        player.user.toString() === preferredPlayerId.toString()
+      (player) => player.user.toString() === preferredPlayerId.toString(),
     );
   }
 
   if (!nextGameMaster) {
     nextGameMaster =
-      eligiblePlayers[
-        Math.floor(Math.random() * eligiblePlayers.length)
-      ];
+      eligiblePlayers[Math.floor(Math.random() * eligiblePlayers.length)];
   }
 
   const previousGameMaster = session.gameMaster;
 
   const previousMasterExists = session.players.some(
-    (player) =>
-      player.user.toString() === previousGameMaster.toString()
+    (player) => player.user.toString() === previousGameMaster.toString(),
   );
 
   if (!previousMasterExists) {
     session.players.push({
       user: previousGameMaster,
       score: 0,
-      connected: true
+      connected: true,
     });
   }
 
@@ -202,40 +198,40 @@ const createRound = async (req, res) => {
       !answer.trim()
     ) {
       return res.status(400).json({
-        message: "Room code, user ID, question and answer are required"
+        message: "Room code, user ID, question and answer are required",
       });
     }
 
     const session = await GameSession.findOne({
-      roomCode: roomCode.trim().toUpperCase()
+      roomCode: roomCode.trim().toUpperCase(),
     });
 
     if (!session) {
       return res.status(404).json({
-        message: "Game session not found"
+        message: "Game session not found",
       });
     }
 
     if (session.gameMaster.toString() !== userId.trim()) {
       return res.status(403).json({
-        message: "Only the game master can create a round"
+        message: "Only the game master can create a round",
       });
     }
 
     if (session.status !== "waiting") {
       return res.status(400).json({
-        message: "Game session is not waiting"
+        message: "Game session is not waiting",
       });
     }
 
     const existingRound = await Round.findOne({
       gameSession: session._id,
-      status: { $in: ["waiting", "active", "paused"] }
+      status: { $in: ["waiting", "active", "paused"] },
     });
 
     if (existingRound) {
       return res.status(400).json({
-        message: "A round is already waiting or in progress"
+        message: "A round is already waiting or in progress",
       });
     }
 
@@ -247,7 +243,7 @@ const createRound = async (req, res) => {
       roundDuration > 3600
     ) {
       return res.status(400).json({
-        message: "Duration must be between 1 and 3600 seconds"
+        message: "Duration must be between 1 and 3600 seconds",
       });
     }
 
@@ -256,16 +252,16 @@ const createRound = async (req, res) => {
       question: question.trim(),
       answer: answer.trim(),
       duration: roundDuration,
-      remainingTime: roundDuration
+      remainingTime: roundDuration,
     });
 
     return res.status(201).json({
       message: "Round created successfully",
-      round
+      round,
     });
   } catch (error) {
     return res.status(500).json({
-      message: error.message
+      message: error.message,
     });
   }
 };
@@ -276,52 +272,52 @@ const startRound = async (req, res) => {
 
     if (!roomCode || !userId) {
       return res.status(400).json({
-        message: "Room code and user ID are required"
+        message: "Room code and user ID are required",
       });
     }
 
     const session = await GameSession.findOne({
-      roomCode: roomCode.toUpperCase()
+      roomCode: roomCode.toUpperCase(),
     });
 
     if (!session) {
       return res.status(404).json({
-        message: "Game session not found"
+        message: "Game session not found",
       });
     }
 
     if (session.gameMaster.toString() !== userId) {
       return res.status(403).json({
-        message: "Only the game master can start a round"
+        message: "Only the game master can start a round",
       });
     }
 
     if (session.status !== "waiting") {
       return res.status(400).json({
-        message: "Game session is not waiting"
+        message: "Game session is not waiting",
       });
     }
 
     const connectedPlayers = session.players.filter(
       (player) =>
         player.connected &&
-        player.user.toString() !== session.gameMaster.toString()
+        player.user.toString() !== session.gameMaster.toString(),
     );
 
     if (connectedPlayers.length <= 2) {
       return res.status(400).json({
-        message: "More than two connected players are required to start"
+        message: "More than two connected players are required to start",
       });
     }
 
     const round = await Round.findOne({
       gameSession: session._id,
-      status: "waiting"
+      status: "waiting",
     });
 
     if (!round) {
       return res.status(404).json({
-        message: "No waiting round found"
+        message: "No waiting round found",
       });
     }
 
@@ -338,18 +334,18 @@ const startRound = async (req, res) => {
       type: "ROUND_STARTED",
       question: round.question,
       duration: round.duration,
-      startedAt: round.startedAt
+      startedAt: round.startedAt,
     });
 
     startRoundTimer(round, session);
 
     return res.status(200).json({
       message: "Round started successfully",
-      round
+      round,
     });
   } catch (error) {
     return res.status(500).json({
-      message: error.message
+      message: error.message,
     });
   }
 };
@@ -367,63 +363,61 @@ const submitGuess = async (req, res) => {
       !guess.trim()
     ) {
       return res.status(400).json({
-        message: "Room code, user ID and guess are required"
+        message: "Room code, user ID and guess are required",
       });
     }
 
     const session = await GameSession.findOne({
-      roomCode: roomCode.trim().toUpperCase()
+      roomCode: roomCode.trim().toUpperCase(),
     });
 
     if (!session) {
       return res.status(404).json({
-        message: "Game session not found"
+        message: "Game session not found",
       });
     }
 
     if (session.status !== "active") {
       return res.status(400).json({
-        message: "There is no active round"
+        message: "There is no active round",
       });
     }
 
     if (session.gameMaster.toString() === userId.trim()) {
       return res.status(403).json({
-        message: "The game master cannot submit guesses"
+        message: "The game master cannot submit guesses",
       });
     }
 
     const player = session.players.find(
-      (item) =>
-        item.user.toString() === userId.trim() &&
-        item.connected
+      (item) => item.user.toString() === userId.trim() && item.connected,
     );
 
     if (!player) {
       return res.status(403).json({
-        message: "You are not a connected player in this session"
+        message: "You are not a connected player in this session",
       });
     }
 
     const round = await Round.findOne({
       gameSession: session._id,
-      status: "active"
+      status: "active",
     });
 
     if (!round) {
       return res.status(404).json({
-        message: "No active round found"
+        message: "No active round found",
       });
     }
 
     let playerAttempts = round.attempts.find(
-      (item) => item.player.toString() === userId.trim()
+      (item) => item.player.toString() === userId.trim(),
     );
 
     if (!playerAttempts) {
       round.attempts.push({
         player: userId.trim(),
-        guesses: []
+        guesses: [],
       });
 
       playerAttempts = round.attempts[round.attempts.length - 1];
@@ -431,16 +425,14 @@ const submitGuess = async (req, res) => {
 
     if (playerAttempts.guesses.length >= 3) {
       return res.status(400).json({
-        message: "You have used all your attempts"
+        message: "You have used all your attempts",
       });
     }
 
-    const isCorrect =
-      guess.trim().toLowerCase() === round.answer.trim().toLowerCase();
-
+    const isCorrect = normalizeAnswer(guess) === normalizeAnswer(round.answer);
     playerAttempts.guesses.push({
       value: guess.trim(),
-      isCorrect
+      isCorrect,
     });
 
     await round.save();
@@ -451,14 +443,14 @@ const submitGuess = async (req, res) => {
       guess: guess.trim(),
       isCorrect,
       attemptsUsed: playerAttempts.guesses.length,
-      attemptsRemaining: 3 - playerAttempts.guesses.length
+      attemptsRemaining: 3 - playerAttempts.guesses.length,
     });
 
     if (!isCorrect) {
       return res.status(200).json({
         message: "Wrong guess",
         attemptsUsed: playerAttempts.guesses.length,
-        attemptsRemaining: 3 - playerAttempts.guesses.length
+        attemptsRemaining: 3 - playerAttempts.guesses.length,
       });
     }
 
@@ -475,10 +467,7 @@ const submitGuess = async (req, res) => {
     await round.save();
 
     const previousGameMaster = session.gameMaster;
-    const nextGameMaster = await assignNextGameMaster(
-      session,
-      userId.trim()
-    );
+    const nextGameMaster = await assignNextGameMaster(session, userId.trim());
 
     if (!nextGameMaster) {
       await session.save();
@@ -488,8 +477,8 @@ const submitGuess = async (req, res) => {
       type: "SCORES_UPDATED",
       scores: session.players.map((item) => ({
         userId: item.user.toString(),
-        score: item.score
-      }))
+        score: item.score,
+      })),
     });
 
     broadcastToRoom(session.roomCode, {
@@ -497,7 +486,7 @@ const submitGuess = async (req, res) => {
       previousGameMaster: previousGameMaster.toString(),
       nextGameMaster: nextGameMaster
         ? nextGameMaster.toString()
-        : previousGameMaster.toString()
+        : previousGameMaster.toString(),
     });
 
     broadcastToRoom(session.roomCode, {
@@ -505,7 +494,7 @@ const submitGuess = async (req, res) => {
       winner: userId.trim(),
       answer: round.answer,
       pointsAwarded: 10,
-      nextGameMaster: session.gameMaster
+      nextGameMaster: session.gameMaster,
     });
 
     return res.status(200).json({
@@ -513,20 +502,19 @@ const submitGuess = async (req, res) => {
       winner: userId.trim(),
       answer: round.answer,
       pointsAwarded: 10,
-      nextGameMaster: session.gameMaster
+      nextGameMaster: session.gameMaster,
     });
   } catch (error) {
     return res.status(500).json({
-      message: error.message
+      message: error.message,
     });
   }
 };
 
-
 const recoverActiveRoundTimers = async () => {
   try {
     const activeRounds = await Round.find({
-      status: "active"
+      status: "active",
     });
 
     for (const round of activeRounds) {
@@ -540,12 +528,12 @@ const recoverActiveRoundTimers = async () => {
       }
 
       const elapsedSeconds = Math.floor(
-        (Date.now() - new Date(round.startedAt).getTime()) / 1000
+        (Date.now() - new Date(round.startedAt).getTime()) / 1000,
       );
 
       const remainingTime = Math.max(
         0,
-        (round.remainingTime ?? round.duration) - elapsedSeconds
+        (round.remainingTime ?? round.duration) - elapsedSeconds,
       );
 
       if (remainingTime <= 0) {
@@ -561,7 +549,7 @@ const recoverActiveRoundTimers = async () => {
       startRoundTimer(round, session);
 
       console.log(
-        `Recovered round ${round._id}: ${remainingTime} seconds remaining`
+        `Recovered round ${round._id}: ${remainingTime} seconds remaining`,
       );
     }
 
@@ -579,5 +567,5 @@ module.exports = {
   pauseActiveRound,
   resumeActiveRound,
   assignNextGameMaster,
-  recoverActiveRoundTimers
+  recoverActiveRoundTimers,
 };
